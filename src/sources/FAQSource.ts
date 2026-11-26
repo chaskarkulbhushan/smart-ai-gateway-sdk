@@ -2,7 +2,11 @@ import { BrowserEmbeddingService } from "../embeddings/BrowserEmbeddingService.j
 import type { EmbeddingService } from "../embeddings/EmbeddingService.js";
 import type { FAQEntry } from "../models/FAQEntry.js";
 import type { KnowledgeResult } from "../models/KnowledgeResult.js";
-import { cosineSimilarity } from "../utils/cosineSimilarity.js";
+import type { SourceDocument } from "../retrieval/RetrievalContracts.js";
+import {
+  DefaultSemanticRetriever,
+  type SemanticRetriever,
+} from "../retrieval/SemanticRetriever.js";
 import type { KnowledgeSource } from "./KnowledgeSource.js";
 
 export interface FAQSourceOptions {
@@ -10,54 +14,31 @@ export interface FAQSourceOptions {
   embeddingService?: EmbeddingService;
 }
 
-interface IndexedFAQEntry {
-  question: string;
+interface FAQPayload {
   answer: string;
-  embedding: number[];
 }
 
 export class FAQSource implements KnowledgeSource {
   private readonly entries: FAQEntry[];
-  private readonly embeddingService: EmbeddingService;
-  private index: IndexedFAQEntry[] = [];
-  private initialized = false;
-  private initializationPromise: Promise<void> | undefined;
+  private readonly retriever: SemanticRetriever<FAQPayload, undefined>;
 
   constructor({ entries, embeddingService }: FAQSourceOptions) {
     this.entries = entries.map(({ question, answer }) => ({ question, answer }));
-    this.embeddingService = embeddingService ?? new BrowserEmbeddingService();
+    this.retriever = new DefaultSemanticRetriever<FAQPayload, undefined>(
+      embeddingService ?? new BrowserEmbeddingService(),
+    );
   }
 
   initialize(): Promise<void> {
-    if (this.initialized) {
-      return Promise.resolve();
-    }
-
-    if (this.initializationPromise) {
-      return this.initializationPromise;
-    }
-
-    let initialization: Promise<void>;
-    initialization = Promise.all(
-      this.entries.map(async ({ question, answer }) => ({
-        question,
-        answer,
-        embedding: await this.embeddingService.getEmbedding(question),
-      })),
-    )
-      .then((index) => {
-        this.index = index;
-        this.initialized = true;
-      })
-      .catch((error: unknown) => {
-        if (this.initializationPromise === initialization) {
-          this.initializationPromise = undefined;
-        }
-        throw error;
-      });
-
-    this.initializationPromise = initialization;
-    return initialization;
+    const documents: SourceDocument<FAQPayload, undefined>[] = this.entries.map(
+      (entry, index) => ({
+        id: `faq:${index}`,
+        text: entry.question,
+        payload: { answer: entry.answer },
+        metadata: undefined,
+      }),
+    );
+    return this.retriever.initialize(documents);
   }
 
   async search(query: string): Promise<KnowledgeResult | null> {
@@ -66,26 +47,15 @@ export class FAQSource implements KnowledgeSource {
     }
 
     await this.initialize();
-    const queryEmbedding = await this.embeddingService.getEmbedding(query);
+    const retrieval = await this.retriever.search(query);
 
-    let bestMatch: IndexedFAQEntry | undefined;
-    let bestSimilarity = Number.NEGATIVE_INFINITY;
-
-    for (const entry of this.index) {
-      const similarity = cosineSimilarity(queryEmbedding, entry.embedding);
-      if (similarity > bestSimilarity) {
-        bestMatch = entry;
-        bestSimilarity = similarity;
-      }
-    }
-
-    if (!bestMatch) {
+    if (!retrieval) {
       return null;
     }
 
     return {
-      answer: bestMatch.answer,
-      confidence: (bestSimilarity + 1) / 2,
+      answer: retrieval.document.payload.answer,
+      confidence: retrieval.confidence,
     };
   }
 

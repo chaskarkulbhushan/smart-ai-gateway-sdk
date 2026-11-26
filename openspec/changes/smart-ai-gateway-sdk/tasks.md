@@ -26,6 +26,6 @@
 
 ## 5. Browser and acceptance validation
 
-- [ ] 5.1 Add browser smoke coverage for current evergreen Chromium, Firefox, and WebKit using the required WebAssembly backend and optional WebGPU path when available; verify embeddings and local FAQ search work without transmitting question or FAQ content to a remote service.
-- [ ] 5.2 Add a repeatable ranking benchmark for the documented supported FAQ dataset after indexing and query embedding; verify local ranking remains below the 100 ms target on the agreed CI benchmark environment.
-- [ ] 5.3 Run the complete test suite, strict type check, package build, and package-consumer smoke test; verify the built package can be imported from one entry point and all acceptance scenarios pass.
+- [x] 5.1 Add browser smoke coverage for current evergreen Chromium, Firefox, and WebKit using the required WebAssembly backend and optional WebGPU path when available; verify embeddings and local FAQ search work without transmitting question or FAQ content to a remote service.
+- [x] 5.2 Add a repeatable ranking benchmark for the documented supported FAQ dataset after indexing and query embedding; verify local ranking remains below the 100 ms target on the agreed CI benchmark environment.
+- [x] 5.3 Run the complete test suite, strict type check, package build, and package-consumer smoke test; verify the built package can be imported from one entry point and all acceptance scenarios pass.

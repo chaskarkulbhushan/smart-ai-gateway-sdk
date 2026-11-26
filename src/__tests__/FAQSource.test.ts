@@ -172,6 +172,69 @@ describe("FAQSource", () => {
     expect(embeddingService.getEmbedding).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the first FAQ when equal-confidence matches tie", async () => {
+    const embeddingService = createEmbeddingService({
+      "First FAQ": [1, 0],
+      "Second FAQ": [1, 0],
+      query: [1, 0],
+    });
+    const source = new FAQSource({
+      entries: [
+        { question: "First FAQ", answer: "First answer" },
+        { question: "Second FAQ", answer: "Second answer" },
+      ],
+      embeddingService,
+    });
+
+    await expect(source.search("query")).resolves.toEqual({
+      answer: "First answer",
+      confidence: 1,
+    });
+  });
+
+  it("retries FAQ initialization after an embedding failure", async () => {
+    let shouldFail = true;
+    const embeddingService = createEmbeddingService({
+      FAQ: [1, 0],
+      query: [1, 0],
+    });
+    vi.mocked(embeddingService.getEmbedding).mockImplementation(async (text: string) => {
+      if (text === "FAQ" && shouldFail) {
+        throw new Error("temporary embedding failure");
+      }
+      return text === "FAQ" ? [1, 0] : [1, 0];
+    });
+    const source = new FAQSource({
+      entries: [{ question: "FAQ", answer: "FAQ answer" }],
+      embeddingService,
+    });
+
+    await expect(source.initialize()).rejects.toThrow("temporary embedding failure");
+    shouldFail = false;
+    await expect(source.initialize()).resolves.toBeUndefined();
+    await expect(source.search("query")).resolves.toEqual({
+      answer: "FAQ answer",
+      confidence: 1,
+    });
+  });
+
+  it("preserves FAQ cosine confidence compatibility", async () => {
+    const embeddingService = createEmbeddingService({
+      FAQ: [1, 0],
+      aligned: [1, 0],
+      opposite: [-1, 0],
+      orthogonal: [0, 1],
+    });
+    const source = new FAQSource({
+      entries: [{ question: "FAQ", answer: "FAQ answer" }],
+      embeddingService,
+    });
+
+    await expect(source.search("aligned")).resolves.toMatchObject({ confidence: 1 });
+    await expect(source.search("opposite")).resolves.toMatchObject({ confidence: 0 });
+    await expect(source.search("orthogonal")).resolves.toMatchObject({ confidence: 0.5 });
+  });
+
   it('returns the name "FAQSource"', () => {
     const source = new FAQSource({ entries: [] });
 
