@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   BrowserEmbeddingService,
   FAQSource,
+  JsonSource,
   SmartAIGateway,
   type AskResult,
+  type EmbeddingService,
   type FAQEntry,
   type GatewayMetrics,
   type KnowledgeSource,
@@ -40,8 +42,35 @@ async function runDocumentedExample(): Promise<void> {
   console.log(metrics.totalQueries, metrics.estimatedCostAvoidance);
 }
 
+async function runDocumentedJsonExample(
+  embeddingService: EmbeddingService = new BrowserEmbeddingService(),
+) {
+  const source = new JsonSource({
+    records: [
+      { product: { name: "Billing" }, owner: { email: "billing@example.com" }, "service.id": "billing-api", answer: "Contact the billing team." },
+      { product: { name: "Unknown" }, answer: "" },
+    ],
+    searchableFields: ["product.name", "owner.email", "service\\.id"],
+    answerField: "answer",
+    embeddingService,
+    invalidRecordPolicy: "skip",
+    retainRecord: true,
+  });
+  const result = await source.search("Who owns billing?");
+  return { result, diagnostics: source.getDiagnostics() };
+}
+
 describe("README usage example", () => {
   it("type-checks all documented package-root APIs without loading the model", () => {
     expect(runDocumentedExample).toBeTypeOf("function");
+  });
+
+  it("runs the documented JSON example with an injected embedding service", async () => {
+    const example = await runDocumentedJsonExample({
+      async initialize() {},
+      async getEmbedding() { return [1, 0]; },
+    });
+    expect(example.result).toEqual({ answer: "Contact the billing team.", confidence: 1 });
+    expect(example.diagnostics).toEqual([{ recordIndex: 1, code: "invalid_answer", path: "answer" }]);
   });
 });

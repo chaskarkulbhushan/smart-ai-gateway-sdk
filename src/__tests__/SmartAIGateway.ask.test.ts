@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeResult } from "../models/KnowledgeResult.js";
 import { SmartAIGateway } from "../core/SmartAIGateway.js";
+import { FAQSource } from "../sources/FAQSource.js";
+import { JsonSource } from "../sources/JsonSource.js";
 import type { KnowledgeSource } from "../sources/KnowledgeSource.js";
 
 class FakeKnowledgeSource implements KnowledgeSource {
@@ -156,5 +158,93 @@ describe("SmartAIGateway.ask", () => {
     vi.spyOn(router, "search").mockRejectedValue(error);
 
     await expect(gateway.ask("question")).rejects.toBe(error);
+  });
+});
+
+describe("SmartAIGateway with JsonSource", () => {
+  it("routes the best JSON result at the threshold and escalates below it", async () => {
+    const vectors: Record<string, number[]> = {
+      "title: Billing": [1, 0],
+      "FAQ question": [-1, 0],
+      exact: [1, 0],
+      low: [0, 1],
+    };
+    const embeddingService = {
+      initialize: vi.fn(async () => {}),
+      getEmbedding: vi.fn(async (text: string) => vectors[text]!),
+    };
+    const json = new JsonSource({
+      records: [{ title: "Billing", answer: "Billing answer", secret: "private" }],
+      searchableFields: ["title"],
+      answerField: "answer",
+      embeddingService,
+      retainRecord: true,
+    });
+    const faq = new FAQSource({ entries: [{ question: "FAQ question", answer: "FAQ answer" }], embeddingService });
+    const gateway = new SmartAIGateway({ sources: [faq, json], threshold: 1, estimatedLlmCostPerCall: 0.02 });
+
+    expect(await gateway.ask("exact")).toEqual({
+      answer: "Billing answer",
+      source: "local",
+      confidence: 1,
+      matchedSource: "JsonSource",
+      reason: "Matched local source",
+      processingTimeMs: expect.any(Number),
+    });
+    expect(await gateway.ask("low")).toEqual({
+      answer: "",
+      source: "llm",
+      confidence: 0.5,
+      reason: "Best result below threshold",
+      processingTimeMs: expect.any(Number),
+    });
+    expect(gateway.getMetrics()).toMatchObject({
+      totalQueries: 2,
+      localAnswers: 1,
+      llmFallbacks: 1,
+      estimatedLlmCallsAvoided: 1,
+      estimatedCostAvoidance: 0.02,
+    });
+  });
+
+  it("isolates JSON search failures and selects the available FAQ", async () => {
+    const json = new JsonSource({
+      records: [{ title: "Billing", answer: "Billing answer" }],
+      searchableFields: ["title"],
+      answerField: "answer",
+      embeddingService: {
+        initialize: vi.fn(async () => {}),
+        getEmbedding: vi.fn(async (text: string) => {
+          if (text === "query") throw new Error("query failure");
+          return [1, 0];
+        }),
+      },
+    });
+    const faq = new FAQSource({
+      entries: [{ question: "FAQ question", answer: "FAQ answer" }],
+      embeddingService: { initialize: vi.fn(async () => {}), getEmbedding: vi.fn(async () => [1, 0]) },
+    });
+    const gateway = new SmartAIGateway({ sources: [json, faq] });
+    await expect(gateway.ask("query")).resolves.toMatchObject({
+      answer: "FAQ answer", source: "local", confidence: 1, matchedSource: "FAQSource",
+    });
+    expect(gateway.getMetrics()).toMatchObject({ totalQueries: 1, localAnswers: 1, llmFallbacks: 0 });
+  });
+
+  it("propagates JSON initialization failures before routing", async () => {
+    const failure = new Error("document embedding failed");
+    const json = new JsonSource({
+      records: [{ title: "Billing", answer: "Billing answer" }],
+      searchableFields: ["title"],
+      answerField: "answer",
+      embeddingService: { initialize: vi.fn(async () => {}), getEmbedding: vi.fn(async () => { throw failure; }) },
+    });
+    const faq = new FAQSource({
+      entries: [{ question: "FAQ question", answer: "FAQ answer" }],
+      embeddingService: { initialize: vi.fn(async () => {}), getEmbedding: vi.fn(async () => [1, 0]) },
+    });
+    const gateway = new SmartAIGateway({ sources: [json, faq] });
+    await expect(gateway.ask("query")).rejects.toBe(failure);
+    expect(gateway.getMetrics().totalQueries).toBe(0);
   });
 });

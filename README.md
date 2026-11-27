@@ -56,6 +56,35 @@ if (result.source === "llm") {
 
 `ask()` initializes the gateway and its sources automatically. Local matching stays in the browser. The default embedding runtime may download uncached model and runtime assets the first time embeddings are requested; question and FAQ content are not sent to an LLM provider.
 
+## JSON Records
+
+```ts
+import { BrowserEmbeddingService, JsonSource } from "smart-ai-gateway-sdk";
+
+const embeddingService = new BrowserEmbeddingService();
+const source = new JsonSource({
+  records: [
+    { product: { name: "Billing" }, owner: { email: "billing@example.com" }, "service.id": "billing-api", answer: "Contact the billing team." },
+    { product: { name: "Unknown" }, answer: "" },
+  ],
+  searchableFields: ["product.name", "owner.email", "service\\.id"],
+  answerField: "answer",
+  embeddingService,
+  invalidRecordPolicy: "skip",
+  retainRecord: true,
+});
+
+const result = await source.search("Who owns billing?");
+console.log(result?.answer, result?.confidence);
+console.log(source.getDiagnostics());
+```
+
+Field paths use dots for nested object keys. Escape a literal dot with `\.` or a literal backslash with `\\` (double the backslash again in a TypeScript string). Searchable leaves must be strings, finite numbers, or booleans; missing, null, and blank strings are omitted. Array traversal and array or object search values are not supported. The answer path must resolve to a non-blank string.
+
+Invalid records fail construction by default. `invalidRecordPolicy: "skip"` indexes valid records and exposes value-free diagnostics with original record indices through `getDiagnostics()`; inspect them to detect incomplete datasets. Embedding failures still fail initialization atomically. `retainRecord: true` keeps an immutable full-record snapshot internally for potential future context workflows, increasing memory use and retaining unselected sensitive fields; it does not change gateway answers or send the complete record for embedding. Retention defaults to false.
+
+Supplying `embeddingService` is optional: the SDK otherwise uses its default browser service. A custom service controls its own data handling and may transmit the selected search text and queries, so choose one appropriate for the data.
+
 ## How Routing Works
 
 ```text

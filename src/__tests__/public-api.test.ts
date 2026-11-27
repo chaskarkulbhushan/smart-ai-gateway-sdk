@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   BrowserEmbeddingService,
   FAQSource,
+  JsonSource,
   SmartAIGateway,
 } from "../index.js";
+import * as publicApi from "../index.js";
 import type {
   AskResult,
   EmbeddingService,
   FAQEntry,
   GatewayMetrics,
+  JsonRecord,
+  JsonSourceDiagnostic,
+  JsonSourceOptions,
+  JsonValue,
   KnowledgeResult,
   KnowledgeSource,
   SmartAIGatewayOptions,
@@ -38,9 +44,21 @@ describe("public SDK entry point", () => {
       { question: "Question", answer: "Answer" },
     ];
     const faqSource = new FAQSource({ entries, embeddingService });
+    const records: JsonRecord[] = [{ product: { name: "Billing" }, answer: "Available" }];
+    const value: JsonValue = [records[0]!, null];
+    const jsonOptions: JsonSourceOptions = {
+      records,
+      searchableFields: ["product.name"],
+      answerField: "answer",
+      embeddingService,
+      invalidRecordPolicy: "skip",
+      retainRecord: true,
+    };
+    const diagnostic: JsonSourceDiagnostic = { recordIndex: 0, code: "invalid_answer" };
+    const jsonSource: KnowledgeSource = new JsonSource(jsonOptions);
     const options: SmartAIGatewayOptions = {
       threshold: 0.85,
-      sources: [faqSource, new ConsumerSource()],
+      sources: [faqSource, jsonSource, new ConsumerSource()],
     };
     const gateway = new SmartAIGateway(options);
     const browserEmbeddingService = new BrowserEmbeddingService();
@@ -55,6 +73,10 @@ describe("public SDK entry point", () => {
 
     expect(browserEmbeddingService).toBeInstanceOf(BrowserEmbeddingService);
     expect(faqSource).toBeInstanceOf(FAQSource);
+    expect(jsonSource.getName()).toBe("JsonSource");
+    expect(value).toHaveLength(2);
+    expect(diagnostic.code).toBe("invalid_answer");
+    expect(publicApi).not.toHaveProperty("DefaultSemanticRetriever");
     expect(gateway).toBeInstanceOf(SmartAIGateway);
     expect(askResult.source).toBe("llm");
     expect(metrics.totalQueries).toBe(0);

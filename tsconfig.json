@@ -9,6 +9,10 @@
     // See also https://aka.ms/tsconfig/module
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "smart-ai-gateway-sdk": ["src/index.ts"]
+    },
     "target": "esnext",
     "types": [],
     // For nodejs:
@@ -41,5 +45,6 @@
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-  }
+  },
+  "include": ["src/**/*.ts"]
 }
