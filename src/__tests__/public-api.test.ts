@@ -3,6 +3,7 @@ import {
   BrowserEmbeddingService,
   FAQSource,
   JsonSource,
+  MarkdownSource,
   SmartAIGateway,
 } from "../index.js";
 import * as publicApi from "../index.js";
@@ -17,6 +18,8 @@ import type {
   JsonValue,
   KnowledgeResult,
   KnowledgeSource,
+  MarkdownDocument,
+  MarkdownSourceOptions,
   SmartAIGatewayOptions,
 } from "../index.js";
 
@@ -56,9 +59,14 @@ describe("public SDK entry point", () => {
     };
     const diagnostic: JsonSourceDiagnostic = { recordIndex: 0, code: "invalid_answer" };
     const jsonSource: KnowledgeSource = new JsonSource(jsonOptions);
+    const markdownDocuments: MarkdownDocument[] = [
+      { id: "guide", content: "# Guide", reference: "guide.md", metadata: { team: "platform" } },
+    ];
+    const markdownOptions: MarkdownSourceOptions = { documents: markdownDocuments, embeddingService };
+    const markdownSource: KnowledgeSource = new MarkdownSource(markdownOptions);
     const options: SmartAIGatewayOptions = {
       threshold: 0.85,
-      sources: [faqSource, jsonSource, new ConsumerSource()],
+      sources: [faqSource, jsonSource, markdownSource, new ConsumerSource()],
     };
     const gateway = new SmartAIGateway(options);
     const browserEmbeddingService = new BrowserEmbeddingService();
@@ -74,9 +82,19 @@ describe("public SDK entry point", () => {
     expect(browserEmbeddingService).toBeInstanceOf(BrowserEmbeddingService);
     expect(faqSource).toBeInstanceOf(FAQSource);
     expect(jsonSource.getName()).toBe("JsonSource");
+    expect(markdownSource).toBeInstanceOf(MarkdownSource);
+    expect(markdownSource.getName()).toBe("MarkdownSource");
     expect(value).toHaveLength(2);
     expect(diagnostic.code).toBe("invalid_answer");
     expect(publicApi).not.toHaveProperty("DefaultSemanticRetriever");
+    expect(publicApi).not.toHaveProperty("parseMarkdown");
+    expect(Object.keys(publicApi).sort()).toEqual([
+      "BrowserEmbeddingService",
+      "FAQSource",
+      "JsonSource",
+      "MarkdownSource",
+      "SmartAIGateway",
+    ]);
     expect(gateway).toBeInstanceOf(SmartAIGateway);
     expect(askResult.source).toBe("llm");
     expect(metrics.totalQueries).toBe(0);

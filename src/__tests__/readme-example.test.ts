@@ -3,6 +3,7 @@ import {
   BrowserEmbeddingService,
   FAQSource,
   JsonSource,
+  MarkdownSource,
   SmartAIGateway,
   type AskResult,
   type EmbeddingService,
@@ -60,6 +61,25 @@ async function runDocumentedJsonExample(
   return { result, diagnostics: source.getDiagnostics() };
 }
 
+async function runDocumentedMarkdownExample() {
+  const source = new MarkdownSource({
+    documents: [
+      {
+        id: "architecture",
+        reference: "docs/architecture.md",
+        metadata: { area: "platform" },
+        content: "# Architecture\n\n## Local retrieval\n\nThe gateway searches documentation in the browser before escalating.\n",
+      },
+    ],
+    embeddingService: {
+      async initialize() {},
+      async getEmbedding() { return [1, 0]; },
+    },
+  });
+  const gateway = new SmartAIGateway({ threshold: 0.85, sources: [source] });
+  return gateway.ask("Where does documentation get searched?");
+}
+
 describe("README usage example", () => {
   it("type-checks all documented package-root APIs without loading the model", () => {
     expect(runDocumentedExample).toBeTypeOf("function");
@@ -72,5 +92,15 @@ describe("README usage example", () => {
     });
     expect(example.result).toEqual({ answer: "Contact the billing team.", confidence: 1 });
     expect(example.diagnostics).toEqual([{ recordIndex: 1, code: "invalid_answer", path: "answer" }]);
+  });
+
+  it("runs the documented Markdown example through the package-root API", async () => {
+    const result = await runDocumentedMarkdownExample();
+    expect(result).toMatchObject({
+      answer: expect.stringContaining("# Architecture"),
+      source: "local",
+      confidence: 1,
+      matchedSource: "MarkdownSource",
+    });
   });
 });

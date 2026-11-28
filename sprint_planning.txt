@@ -1,0 +1,38 @@
+Proposed Roadmap
+Sprint 1 ✅
+SemanticRetriever
+MarkdownSource
+JsonSource
+
+Sprint 2 (Recommended)
+retrieval-context
+Add:
+top-k retrieval APIs
+context packaging
+provenance exposure
+source metadata exposure
+retrieval diagnostics
+
+Sprint 3
+document-source
+Support:
+Text documents
+PDF extracted text
+Docx extracted text
+using existing retriever.
+
+Sprint 4
+persistent-embedding-cache
+Support:
+IndexedDB
+hash-based invalidation
+model versioning
+
+Sprint 5
+provider-adapters
+Support:
+Ollama
+Azure OpenAI
+OpenAI
+
+without changing gateway architecture.

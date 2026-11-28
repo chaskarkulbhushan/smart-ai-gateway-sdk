@@ -3,6 +3,7 @@ import type { KnowledgeResult } from "../models/KnowledgeResult.js";
 import { SmartAIGateway } from "../core/SmartAIGateway.js";
 import { FAQSource } from "../sources/FAQSource.js";
 import { JsonSource } from "../sources/JsonSource.js";
+import { MarkdownSource } from "../sources/MarkdownSource.js";
 import type { KnowledgeSource } from "../sources/KnowledgeSource.js";
 
 class FakeKnowledgeSource implements KnowledgeSource {
@@ -246,5 +247,121 @@ describe("SmartAIGateway with JsonSource", () => {
     const gateway = new SmartAIGateway({ sources: [json, faq] });
     await expect(gateway.ask("query")).rejects.toBe(failure);
     expect(gateway.getMetrics().totalQueries).toBe(0);
+  });
+});
+
+describe("SmartAIGateway with MarkdownSource", () => {
+  it("selects the highest-confidence answer alongside FAQSource", async () => {
+    const vectors: Record<string, number[]> = {
+      "Guide\nMarkdown answer": [0, 1],
+      "FAQ question": [1, 0],
+      exact: [1, 0],
+    };
+    const embeddingService = {
+      initialize: vi.fn(async () => {}),
+      getEmbedding: vi.fn(async (text: string) => vectors[text]!),
+    };
+    const markdown = new MarkdownSource({
+      documents: [{ content: "# Guide\n\nMarkdown answer" }],
+      embeddingService,
+    });
+    const faq = new FAQSource({
+      entries: [{ question: "FAQ question", answer: "FAQ answer" }],
+      embeddingService,
+    });
+    const gateway = new SmartAIGateway({ sources: [markdown, faq], threshold: 1 });
+
+    await expect(gateway.ask("exact")).resolves.toEqual({
+      answer: "FAQ answer",
+      source: "local",
+      confidence: 1,
+      matchedSource: "FAQSource",
+      reason: "Matched local source",
+      processingTimeMs: expect.any(Number),
+    });
+  });
+
+  it("preserves threshold, escalation, response, and metrics behavior alongside JsonSource", async () => {
+    const markdown = new MarkdownSource({
+      documents: [{ content: "# Guide\n\nDeploy locally" }],
+      embeddingService: {
+        initialize: vi.fn(async () => {}),
+        getEmbedding: vi.fn(async (text: string) => text === "weak" ? [0, 1] : [1, 0]),
+      },
+    });
+    const json = new JsonSource({
+      records: [{ title: "Other", answer: "JSON answer" }],
+      searchableFields: ["title"],
+      answerField: "answer",
+      embeddingService: {
+        initialize: vi.fn(async () => {}),
+        getEmbedding: vi.fn(async (text: string) => {
+          if (text === "title: Other") return [-1, 0];
+          return text === "weak" ? [0, 1] : [1, 0];
+        }),
+      },
+    });
+    const gateway = new SmartAIGateway({
+      sources: [markdown, json],
+      threshold: 1,
+      estimatedLlmCostPerCall: 0.02,
+    });
+
+    await expect(gateway.ask("exact")).resolves.toMatchObject({
+      answer: "# Guide\n\nDeploy locally",
+      source: "local",
+      confidence: 1,
+      matchedSource: "MarkdownSource",
+      reason: "Matched local source",
+    });
+    const escalation = await gateway.ask("weak");
+    expect(escalation).toEqual({
+      answer: "",
+      source: "llm",
+      confidence: 0.5,
+      reason: "Best result below threshold",
+      processingTimeMs: expect.any(Number),
+    });
+    expect(escalation).not.toHaveProperty("matchedSource");
+    expect(gateway.getMetrics()).toMatchObject({
+      totalQueries: 2,
+      localAnswers: 1,
+      llmFallbacks: 1,
+      estimatedLlmCallsAvoided: 1,
+      estimatedCostAvoidance: 0.02,
+    });
+  });
+
+  it("isolates Markdown search failures and selects the available FAQ", async () => {
+    const markdown = new MarkdownSource({
+      documents: [{ content: "# Guide\n\nMarkdown answer" }],
+      embeddingService: {
+        initialize: vi.fn(async () => {}),
+        getEmbedding: vi.fn(async (text: string) => {
+          if (text === "query") throw new Error("Markdown query failure");
+          return [1, 0];
+        }),
+      },
+    });
+    const faq = new FAQSource({
+      entries: [{ question: "FAQ question", answer: "FAQ answer" }],
+      embeddingService: {
+        initialize: vi.fn(async () => {}),
+        getEmbedding: vi.fn(async () => [1, 0]),
+      },
+    });
+    const gateway = new SmartAIGateway({ sources: [markdown, faq] });
+
+    await expect(gateway.ask("query")).resolves.toMatchObject({
+      answer: "FAQ answer",
+      source: "local",
+      confidence: 1,
+      matchedSource: "FAQSource",
+    });
+    expect(gateway.getMetrics()).toMatchObject({
+      totalQueries: 1,
+      localAnswers: 1,
+      llmFallbacks: 0,
+    });
   });
 });

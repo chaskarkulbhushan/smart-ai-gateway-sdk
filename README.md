@@ -85,6 +85,43 @@ Invalid records fail construction by default. `invalidRecordPolicy: "skip"` inde
 
 Supplying `embeddingService` is optional: the SDK otherwise uses its default browser service. A custom service controls its own data handling and may transmit the selected search text and queries, so choose one appropriate for the data.
 
+## Markdown Documents
+
+```ts
+import {
+  BrowserEmbeddingService,
+  MarkdownSource,
+  SmartAIGateway,
+} from "smart-ai-gateway-sdk";
+
+const markdownSource = new MarkdownSource({
+  documents: [
+    {
+      id: "architecture",
+      reference: "docs/architecture.md",
+      metadata: { area: "platform" },
+      content: `# Architecture
+
+## Local retrieval
+
+The gateway searches documentation in the browser before escalating.
+`,
+    },
+  ],
+  embeddingService: new BrowserEmbeddingService(),
+});
+
+const gateway = new SmartAIGateway({
+  threshold: 0.85,
+  sources: [markdownSource],
+});
+
+const result = await gateway.ask("Where does documentation get searched?");
+console.log(result.answer, result.matchedSource);
+```
+
+Each heading section is indexed with its heading context. A local match returns the original Markdown section as the answer; document references and metadata remain internal and are not exposed as citations. The SDK returns a local result or an escalation decision and does not generate an answer.
+
 ## How Routing Works
 
 ```text
