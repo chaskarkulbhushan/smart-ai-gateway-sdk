@@ -1,9 +1,10 @@
-import { MarkdownSource } from "smart-ai-gateway-sdk";
+import { MarkdownSource, SmartAIGateway } from "smart-ai-gateway-sdk";
 import type {
   EmbeddingService,
   KnowledgeSource,
   MarkdownDocument,
   MarkdownSourceOptions,
+  RetrievalContext,
 } from "smart-ai-gateway-sdk";
 
 const documents: readonly MarkdownDocument[] = [
@@ -15,27 +16,23 @@ const embeddingService: EmbeddingService = {
 };
 const options: MarkdownSourceOptions = { documents, embeddingService };
 const source: KnowledgeSource = new MarkdownSource(options);
+const gateway = new SmartAIGateway({ sources: [source] });
+const contextPromise: Promise<RetrievalContext> = gateway.retrieveContext("query", 5);
+type ContextMatchFromResult = RetrievalContext["matches"][number];
 
 // @ts-expect-error Retrieval implementations are not part of the public API.
 type HiddenRetriever = typeof import("smart-ai-gateway-sdk").DefaultSemanticRetriever;
 // @ts-expect-error The Markdown parser adapter is source-local.
 type HiddenParser = typeof import("smart-ai-gateway-sdk").parseMarkdown;
-// @ts-expect-error Retrieval context models are internal.
-type HiddenContext = import("smart-ai-gateway-sdk").RetrievalContext;
-// @ts-expect-error Context match models are internal.
-type HiddenMatch = import("smart-ai-gateway-sdk").ContextMatch;
-// @ts-expect-error Context diagnostics are internal.
-type HiddenDiagnostics = import("smart-ai-gateway-sdk").ContextDiagnostics;
 // @ts-expect-error Context collection is not a public API.
 type HiddenCollector = typeof import("smart-ai-gateway-sdk").collectRetrievalContext;
 // @ts-expect-error Context registration is not a public API.
 type HiddenRegistry = typeof import("smart-ai-gateway-sdk").registerContextSource;
 
 void source;
+void contextPromise;
+void (null as unknown as ContextMatchFromResult);
 void (null as unknown as HiddenRetriever);
 void (null as unknown as HiddenParser);
-void (null as unknown as HiddenContext);
-void (null as unknown as HiddenMatch);
-void (null as unknown as HiddenDiagnostics);
 void (null as unknown as HiddenCollector);
 void (null as unknown as HiddenRegistry);

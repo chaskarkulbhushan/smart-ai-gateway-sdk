@@ -13,3 +13,10 @@ export type { FAQEntry } from "./models/FAQEntry.js";
 export type { JsonRecord, JsonSourceDiagnostic, JsonSourceOptions, JsonValue } from "./sources/JsonSourceTypes.js";
 export type { MarkdownDocument, MarkdownSourceOptions } from "./sources/MarkdownSourceTypes.js";
 export type { GatewayMetrics } from "./analytics/GatewayMetrics.js";
+export type {
+  ContextDiagnostics,
+  ContextEvidence,
+  ContextMatch,
+  ContextSourceFailure,
+  RetrievalContext,
+} from "./retrieval/RetrievalContextTypes.js";

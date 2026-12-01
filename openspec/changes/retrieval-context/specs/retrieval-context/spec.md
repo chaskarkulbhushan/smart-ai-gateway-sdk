@@ -2,22 +2,27 @@
 
 ## Purpose
 
-Defines an internal, source-agnostic package of ranked retrieval evidence and provenance from multiple local semantic sources, without generating answers or changing public gateway responses.
+Defines a supported API for retrieving ranked evidence and provenance from multiple local semantic sources, without generating answers or changing public gateway responses.
 
 ## ADDED Requirements
 
-### Requirement: Retrieval contexts normalize ranked evidence internally
-The SDK MUST create an internal `RetrievalContext` containing ordered `ContextMatch` entries and summary diagnostics. It MUST NOT export these models from the package root or expose them through gateway responses.
+### Requirement: Retrieval contexts normalize ranked evidence
+The SDK MUST create an immutable `RetrievalContext` containing ordered `ContextMatch` entries and summary diagnostics. Applications MUST be able to request this context through `SmartAIGateway.retrieveContext(query, limit)` and consume its readonly types from the package root. The SDK MUST NOT include retrieval context in `SmartAIGateway.ask()` responses.
 
 #### Scenario: Create a context package
 - **GIVEN** one or more context-capable semantic sources are registered in a deterministic order
-- **WHEN** a context is collected for a query and a positive top-k limit
+- **WHEN** an application calls `retrieveContext` for a query and a positive top-k limit
 - **THEN** the result contains the query, at most the requested number of normalized matches, and context summary data
 
-#### Scenario: Keep context out of the public API
-- **GIVEN** an application imports the SDK package root or asks the gateway a question
-- **WHEN** retrieval context is created internally
-- **THEN** no context model, citation, or additional response field is exported or returned
+#### Scenario: Consume retrieval context through the public API
+- **GIVEN** an application imports the SDK package root
+- **WHEN** it calls `retrieveContext` and inspects the result
+- **THEN** it can use the exported readonly context, match, diagnostics, evidence, and failure types without importing the collector or source adapters
+
+#### Scenario: Keep context out of ask responses
+- **GIVEN** an application calls `SmartAIGateway.ask()`
+- **WHEN** retrieval context is available from the registered sources
+- **THEN** the gateway returns the existing single-result response without context fields
 
 ### Requirement: Context collection delegates retrieval to source retrievers
 The SDK MUST obtain candidate matches from the existing `SemanticRetriever.searchMany(query, limit)` results and MUST NOT re-embed, re-score, re-rank within a source, or create a parallel retrieval engine. Source-owned adapters MUST map result payloads to context content while the collector remains source agnostic.
@@ -122,8 +127,8 @@ The SDK MUST reject context collection without a partial package if any particip
 - **WHEN** context collection completes
 - **THEN** an empty context package is returned with one failure diagnostic per source
 
-### Requirement: Context summaries support future diagnostics
-The SDK MUST include summary counts for participating sources, successful and failed searches, contributing sources, match count, total evidence character count, and source coverage. These values MUST remain internal and MUST NOT add dashboard or metrics capabilities.
+### Requirement: Context summaries support diagnostics
+The SDK MUST include summary counts for participating sources, successful and failed searches, contributing sources, match count, total evidence character count, and source coverage. These values MUST NOT add dashboard or metrics capabilities.
 
 #### Scenario: Summarize retrieval coverage
 - **GIVEN** some registered sources return matches, some return no matches, and some fail during search
@@ -136,7 +141,7 @@ The SDK MUST include summary counts for participating sources, successful and fa
 - **THEN** match count equals the number of retained matches and evidence character count equals the sum of Unicode code points in their evidence strings
 
 ### Requirement: Existing gateway behavior remains compatible
-Adding internal retrieval-context collection MUST NOT change `KnowledgeSource`, `KnowledgeResult`, `AskResult`, package-root exports, source indexing, `SmartAIGateway.ask()` selection, thresholds, failure isolation, or metrics.
+Adding public retrieval-context support MUST NOT change `KnowledgeSource`, `KnowledgeResult`, `AskResult`, source indexing, `SmartAIGateway.ask()` selection, thresholds, failure isolation, or metrics. The package root may add the documented readonly context result types, but MUST NOT export adapter or collector internals.
 
 #### Scenario: Gateway still returns its single winning answer
 - **GIVEN** the same source results and registration order as before context support

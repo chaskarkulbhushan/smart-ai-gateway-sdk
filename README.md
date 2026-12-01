@@ -81,7 +81,7 @@ console.log(source.getDiagnostics());
 
 Field paths use dots for nested object keys. Escape a literal dot with `\.` or a literal backslash with `\\` (double the backslash again in a TypeScript string). Searchable leaves must be strings, finite numbers, or booleans; missing, null, and blank strings are omitted. Array traversal and array or object search values are not supported. The answer path must resolve to a non-blank string.
 
-Invalid records fail construction by default. `invalidRecordPolicy: "skip"` indexes valid records and exposes value-free diagnostics with original record indices through `getDiagnostics()`; inspect them to detect incomplete datasets. Embedding failures still fail initialization atomically. `retainRecord: true` keeps an immutable full-record snapshot internally for potential future context workflows, increasing memory use and retaining unselected sensitive fields; it does not change gateway answers or send the complete record for embedding. Retention defaults to false.
+Invalid records fail construction by default. `invalidRecordPolicy: "skip"` indexes valid records and exposes value-free diagnostics with original record indices through `getDiagnostics()`; inspect them to detect incomplete datasets. Embedding failures still fail initialization atomically. `retainRecord: true` keeps an immutable full-record snapshot internally, increasing memory use and retaining unselected sensitive fields; `retrieveContext()` currently returns only the configured answer and record-index metadata, not that retained record. Retention does not change gateway answers or send the complete record for embedding and defaults to false.
 
 Supplying `embeddingService` is optional: the SDK otherwise uses its default browser service. A custom service controls its own data handling and may transmit the selected search text and queries, so choose one appropriate for the data.
 
@@ -120,7 +120,24 @@ const result = await gateway.ask("Where does documentation get searched?");
 console.log(result.answer, result.matchedSource);
 ```
 
-Each heading section is indexed with its heading context. A local match returns the original Markdown section as the answer; document references and metadata remain internal and are not exposed as citations. The SDK returns a local result or an escalation decision and does not generate an answer.
+Each heading section is indexed with its heading context. A local match returns the original Markdown section as the answer. `ask()` does not return citations; retrieval-context matches include source metadata for applications that need to inspect document provenance. The SDK returns local evidence or an escalation decision and does not generate an answer.
+
+## Multi-source Retrieval Context
+
+Use `retrieveContext(query, limit)` when the application needs ranked evidence from more than the single best source result:
+
+```ts
+const context = await gateway.retrieveContext(
+  "Where does documentation get searched?",
+  5,
+);
+
+for (const match of context.matches) {
+  console.log(match.sourceName, match.confidence, match.evidence);
+}
+```
+
+The method returns up to `limit` matches from all registered context-capable sources, ordered by confidence. Each match includes evidence, source and document identity, metadata, source-local and context ranks, similarity score, and confidence. `context.diagnostics` summarizes source participation, coverage, and value-free search failures. The result is retrieval evidence, not a generated answer; `ask()` remains unchanged and returns its existing single-result response. Treat evidence and metadata according to the sensitivity of the registered knowledge sources.
 
 ## How Routing Works
 

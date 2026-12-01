@@ -20,6 +20,7 @@ import type {
   KnowledgeSource,
   MarkdownDocument,
   MarkdownSourceOptions,
+  RetrievalContext,
   SmartAIGatewayOptions,
 } from "../index.js";
 
@@ -90,9 +91,6 @@ describe("public SDK entry point", () => {
     expect(publicApi).not.toHaveProperty("parseMarkdown");
     expect(publicApi).not.toHaveProperty("collectRetrievalContext");
     expect(publicApi).not.toHaveProperty("registerContextSource");
-    expect(publicApi).not.toHaveProperty("RetrievalContext");
-    expect(publicApi).not.toHaveProperty("ContextMatch");
-    expect(publicApi).not.toHaveProperty("ContextDiagnostics");
     expect(Object.keys(publicApi).sort()).toEqual([
       "BrowserEmbeddingService",
       "FAQSource",
@@ -103,5 +101,40 @@ describe("public SDK entry point", () => {
     expect(gateway).toBeInstanceOf(SmartAIGateway);
     expect(askResult.source).toBe("llm");
     expect(metrics.totalQueries).toBe(0);
+  });
+
+  it("retrieves ranked context through the supported gateway API", async () => {
+    const embeddingService: EmbeddingService = {
+      async initialize(): Promise<void> {},
+      async getEmbedding(): Promise<number[]> {
+        return [1, 0];
+      },
+    };
+    const faqSource = new FAQSource({
+      entries: [{ question: "FAQ question", answer: "FAQ evidence" }],
+      embeddingService,
+    });
+    const jsonSource = new JsonSource({
+      records: [{ topic: "Billing", answer: "JSON evidence" }],
+      searchableFields: ["topic"],
+      answerField: "answer",
+      embeddingService,
+    });
+    const gateway = new SmartAIGateway({ sources: [faqSource, jsonSource] });
+    const context: RetrievalContext = await gateway.retrieveContext("query", 2);
+
+    expect(context.matches.map((match) => match.sourceName)).toEqual([
+      "FAQSource",
+      "JsonSource",
+    ]);
+    expect(context.matches.map((match) => match.evidence)).toEqual([
+      "FAQ evidence",
+      "JSON evidence",
+    ]);
+    expect(context.diagnostics).toMatchObject({
+      participatingSourceCount: 2,
+      contributingSourceCount: 2,
+      matchCount: 2,
+    });
   });
 });

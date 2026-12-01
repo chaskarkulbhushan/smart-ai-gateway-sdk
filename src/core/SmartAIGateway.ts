@@ -3,6 +3,8 @@ import type { AskResult } from "../models/AskResult.js";
 import type { KnowledgeSource } from "../sources/KnowledgeSource.js";
 import type { GatewayMetrics } from "../analytics/GatewayMetrics.js";
 import { MetricsCollector } from "../analytics/MetricsCollector.js";
+import { collectRetrievalContext } from "../retrieval/RetrievalContextCollector.js";
+import type { RetrievalContext } from "../retrieval/RetrievalContextTypes.js";
 import { Router } from "./Router.js";
 
 const DEFAULT_THRESHOLD = 0.85;
@@ -85,6 +87,15 @@ export class SmartAIGateway {
 
     this.initializationPromise = initialization;
     return initialization;
+  }
+
+  /**
+   * Retrieve ranked evidence from all context-capable registered sources.
+   * @param query Query to search across registered sources.
+   * @param limit Maximum total number of matches to return.
+   */
+  retrieveContext(query: string, limit: number): Promise<RetrievalContext> {
+    return collectRetrievalContext(this.sources, query, limit);
   }
 
   /**
