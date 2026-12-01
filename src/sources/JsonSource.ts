@@ -1,6 +1,8 @@
 import { BrowserEmbeddingService } from "../embeddings/BrowserEmbeddingService.js";
 import type { KnowledgeResult } from "../models/KnowledgeResult.js";
 import type { SourceDocument } from "../retrieval/RetrievalContracts.js";
+import { createContextSourceAdapter } from "../retrieval/ContextSourceAdapter.js";
+import { registerContextSource } from "../retrieval/ContextSourceRegistry.js";
 import { DefaultSemanticRetriever, type SemanticRetriever } from "../retrieval/SemanticRetriever.js";
 import { parseJsonPath, parseSearchablePaths, resolveJsonPath, resolveSearchablePath } from "./JsonSourcePath.js";
 import type { JsonRecord, JsonSourceDiagnostic, JsonSourceOptions, JsonValue } from "./JsonSourceTypes.js";
@@ -82,6 +84,16 @@ export class JsonSource implements KnowledgeSource {
     this.documents = documents;
     this.diagnostics = Object.freeze(diagnostics);
     this.retriever = new DefaultSemanticRetriever(options.embeddingService ?? new BrowserEmbeddingService());
+    registerContextSource(this, createContextSourceAdapter({
+      sourceName: "JsonSource",
+      retriever: this.retriever,
+      initialize: () => this.initialize(),
+      mapResult: (result) => ({
+        evidence: result.document.payload.answer,
+        documentId: result.document.id,
+        documentMetadata: { ...result.document.metadata },
+      }),
+    }));
   }
 
   initialize(): Promise<void> {

@@ -1,6 +1,8 @@
 import { BrowserEmbeddingService } from "../embeddings/BrowserEmbeddingService.js";
 import type { KnowledgeResult } from "../models/KnowledgeResult.js";
 import type { SourceDocument } from "../retrieval/RetrievalContracts.js";
+import { createContextSourceAdapter } from "../retrieval/ContextSourceAdapter.js";
+import { registerContextSource } from "../retrieval/ContextSourceRegistry.js";
 import {
   DefaultSemanticRetriever,
   type SemanticRetriever,
@@ -60,6 +62,17 @@ export class MarkdownSource implements KnowledgeSource {
     this.retriever = new DefaultSemanticRetriever(
       options.embeddingService ?? new BrowserEmbeddingService(),
     );
+    registerContextSource(this, createContextSourceAdapter({
+      sourceName: "MarkdownSource",
+      retriever: this.retriever,
+      initialize: () => this.initialize(),
+      mapResult: (result) => ({
+        evidence: result.document.payload.answer,
+        documentId: result.document.metadata.documentId,
+        chunkId: result.document.id,
+        documentMetadata: { ...result.document.metadata },
+      }),
+    }));
   }
 
   initialize(): Promise<void> {

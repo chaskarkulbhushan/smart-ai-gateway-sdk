@@ -88,6 +88,11 @@ describe("public SDK entry point", () => {
     expect(diagnostic.code).toBe("invalid_answer");
     expect(publicApi).not.toHaveProperty("DefaultSemanticRetriever");
     expect(publicApi).not.toHaveProperty("parseMarkdown");
+    expect(publicApi).not.toHaveProperty("collectRetrievalContext");
+    expect(publicApi).not.toHaveProperty("registerContextSource");
+    expect(publicApi).not.toHaveProperty("RetrievalContext");
+    expect(publicApi).not.toHaveProperty("ContextMatch");
+    expect(publicApi).not.toHaveProperty("ContextDiagnostics");
     expect(Object.keys(publicApi).sort()).toEqual([
       "BrowserEmbeddingService",
       "FAQSource",

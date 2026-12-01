@@ -10,7 +10,22 @@ const source: sdk.KnowledgeSource = new sdk.MarkdownSource(options);
 type HiddenRetriever = typeof sdk.DefaultSemanticRetriever;
 // @ts-expect-error The Markdown parser adapter is source-local.
 type HiddenParser = typeof sdk.parseMarkdown;
+// @ts-expect-error Retrieval context models are internal.
+type HiddenContext = sdk.RetrievalContext;
+// @ts-expect-error Context match models are internal.
+type HiddenMatch = sdk.ContextMatch;
+// @ts-expect-error Context diagnostics are internal.
+type HiddenDiagnostics = sdk.ContextDiagnostics;
+// @ts-expect-error Context collection is not a public API.
+type HiddenCollector = typeof sdk.collectRetrievalContext;
+// @ts-expect-error Context registration is not a public API.
+type HiddenRegistry = typeof sdk.registerContextSource;
 
 void source;
 void (null as unknown as HiddenRetriever);
 void (null as unknown as HiddenParser);
+void (null as unknown as HiddenContext);
+void (null as unknown as HiddenMatch);
+void (null as unknown as HiddenDiagnostics);
+void (null as unknown as HiddenCollector);
+void (null as unknown as HiddenRegistry);

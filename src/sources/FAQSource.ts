@@ -3,6 +3,8 @@ import type { EmbeddingService } from "../embeddings/EmbeddingService.js";
 import type { FAQEntry } from "../models/FAQEntry.js";
 import type { KnowledgeResult } from "../models/KnowledgeResult.js";
 import type { SourceDocument } from "../retrieval/RetrievalContracts.js";
+import { createContextSourceAdapter } from "../retrieval/ContextSourceAdapter.js";
+import { registerContextSource } from "../retrieval/ContextSourceRegistry.js";
 import {
   DefaultSemanticRetriever,
   type SemanticRetriever,
@@ -27,6 +29,16 @@ export class FAQSource implements KnowledgeSource {
     this.retriever = new DefaultSemanticRetriever<FAQPayload, undefined>(
       embeddingService ?? new BrowserEmbeddingService(),
     );
+    registerContextSource(this, createContextSourceAdapter({
+      sourceName: "FAQSource",
+      retriever: this.retriever,
+      initialize: () => this.initialize(),
+      mapResult: (result) => ({
+        evidence: result.document.payload.answer,
+        documentId: result.document.id,
+        documentMetadata: {},
+      }),
+    }));
   }
 
   initialize(): Promise<void> {
