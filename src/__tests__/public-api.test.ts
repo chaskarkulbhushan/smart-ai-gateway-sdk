@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BrowserEmbeddingService,
+  AzureOpenAIAdapter,
   FAQSource,
   JsonSource,
   MarkdownSource,
+  OllamaAdapter,
   SmartAIGateway,
 } from "../index.js";
 import * as publicApi from "../index.js";
@@ -11,6 +13,7 @@ import type {
   AskResult,
   EmbeddingService,
   FAQEntry,
+  GeneratedAnswerMetadata,
   GatewayMetrics,
   JsonRecord,
   JsonSourceDiagnostic,
@@ -71,6 +74,18 @@ describe("public SDK entry point", () => {
     };
     const gateway = new SmartAIGateway(options);
     const browserEmbeddingService = new BrowserEmbeddingService();
+    const ollamaAdapter = new OllamaAdapter({
+      endpoint: "http://localhost:11434",
+      model: "llama3.3",
+      fetch: vi.fn(),
+    });
+    const azureAdapter = new AzureOpenAIAdapter({
+      endpoint: "https://example.openai.azure.com",
+      deployment: "support-chat",
+      apiVersion: "2024-10-21",
+      credential: { type: "bearer", getCredential: async () => "test-token" },
+      fetch: vi.fn(),
+    });
     const askResult: AskResult = {
       answer: "",
       source: "llm",
@@ -78,9 +93,20 @@ describe("public SDK entry point", () => {
       reason: "No local answer found",
       processingTimeMs: 0,
     };
+    const generatedMetadata: GeneratedAnswerMetadata = {
+      executionMode: "local-ai",
+      attempted: true,
+      outcome: "success",
+      provider: "ollama",
+      providerType: "local",
+      model: "llama3.3",
+      evidenceReferences: ["FAQSource:faq%3A0"],
+    };
     const metrics: GatewayMetrics = gateway.getMetrics();
 
     expect(browserEmbeddingService).toBeInstanceOf(BrowserEmbeddingService);
+    expect(ollamaAdapter).toBeInstanceOf(OllamaAdapter);
+    expect(azureAdapter).toBeInstanceOf(AzureOpenAIAdapter);
     expect(faqSource).toBeInstanceOf(FAQSource);
     expect(jsonSource.getName()).toBe("JsonSource");
     expect(markdownSource).toBeInstanceOf(MarkdownSource);
@@ -92,14 +118,17 @@ describe("public SDK entry point", () => {
     expect(publicApi).not.toHaveProperty("collectRetrievalContext");
     expect(publicApi).not.toHaveProperty("registerContextSource");
     expect(Object.keys(publicApi).sort()).toEqual([
+      "AzureOpenAIAdapter",
       "BrowserEmbeddingService",
       "FAQSource",
       "JsonSource",
       "MarkdownSource",
+      "OllamaAdapter",
       "SmartAIGateway",
     ]);
     expect(gateway).toBeInstanceOf(SmartAIGateway);
     expect(askResult.source).toBe("llm");
+    expect(generatedMetadata).not.toHaveProperty("confidence");
     expect(metrics.totalQueries).toBe(0);
   });
 

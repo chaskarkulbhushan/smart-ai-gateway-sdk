@@ -1,4 +1,9 @@
 import type { KnowledgeSource } from "../sources/KnowledgeSource.js";
+import type {
+  GatewayExecutionMode,
+  ProviderAdapter,
+  ProviderGenerationSettings,
+} from "../providers/ProviderAdapter.js";
 
 /** Configuration accepted by SmartAIGateway. */
 export interface SmartAIGatewayOptions {
@@ -8,4 +13,10 @@ export interface SmartAIGatewayOptions {
   sources: KnowledgeSource[];
   /** Estimated cost of one avoided LLM call; defaults to 0. */
   estimatedLlmCostPerCall?: number;
+  /** Answer-generation mode; defaults to retrieval-only. */
+  executionMode?: GatewayExecutionMode;
+  /** Explicitly configured generation providers. */
+  providers?: readonly ProviderAdapter[];
+  /** Per-request generation settings. */
+  generation?: ProviderGenerationSettings;
 }

@@ -9,14 +9,20 @@ const commonJsSdk = require("smart-ai-gateway-sdk");
 assert.equal(new EsmMarkdownSource({ documents: [] }).getName(), "MarkdownSource");
 assert.equal(new commonJsSdk.MarkdownSource({ documents: [] }).getName(), "MarkdownSource");
 assert.deepEqual(Object.keys(commonJsSdk).sort(), [
+  "AzureOpenAIAdapter",
   "BrowserEmbeddingService",
   "FAQSource",
   "JsonSource",
   "MarkdownSource",
+  "OllamaAdapter",
   "SmartAIGateway",
 ]);
 assert.equal("DefaultSemanticRetriever" in commonJsSdk, false);
 assert.equal("parseMarkdown" in commonJsSdk, false);
+assert.equal(typeof esmSdk.OllamaAdapter, "function");
+assert.equal(typeof esmSdk.AzureOpenAIAdapter, "function");
+assert.equal(typeof commonJsSdk.OllamaAdapter, "function");
+assert.equal(typeof commonJsSdk.AzureOpenAIAdapter, "function");
 for (const internalName of [
   "RetrievalContext",
   "ContextMatch",

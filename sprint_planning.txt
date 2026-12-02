@@ -1,10 +1,10 @@
-Proposed Roadmap
+3Proposed Roadmap
 Sprint 1 ✅
 SemanticRetriever
 MarkdownSource
 JsonSource
 
-Sprint 2 (Recommended)
+Sprint 2 (Recommended)✅
 retrieval-context
 Add:
 top-k retrieval APIs
@@ -14,25 +14,41 @@ source metadata exposure
 retrieval diagnostics
 
 Sprint 3
-document-source
-Support:
-Text documents
-PDF extracted text
-Docx extracted text
-using existing retriever.
+provider-adapters
+Build
+OllamaAdapter
+AzureOpenAIAdapter
 
 Sprint 4
-persistent-embedding-cache
-Support:
-IndexedDB
-hash-based invalidation
-model versioning
+rag-generation
+Build:
+RetrievalContext
+↓
+Prompt Assembly
+↓
+Provider
+↓
+Grounded Answer
+This is where the project truly becomes AI-powered.
 
 Sprint 5
-provider-adapters
-Support:
-Ollama
-Azure OpenAI
-OpenAI
+tool-calling
+Build:
+Tool abstraction
+Tool registry
+Tool execution
 
-without changing gateway architecture.
+Sprint 6
+agent-workflows
+Build:
+Planning
+Execution
+Multi-step reasoning
+
+Sprint 7
+memory
+Build:
+Plain Text
+Conversation memory
+User memory
+Session context

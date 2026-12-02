@@ -1,16 +1,52 @@
 import { describe, expect, it } from "vitest";
 import {
   BrowserEmbeddingService,
+  AzureOpenAIAdapter,
   FAQSource,
   JsonSource,
   MarkdownSource,
+  OllamaAdapter,
   SmartAIGateway,
   type AskResult,
   type EmbeddingService,
   type FAQEntry,
   type GatewayMetrics,
   type KnowledgeSource,
+  type ProviderAdapter,
+  type ProviderGenerationRequest,
 } from "smart-ai-gateway-sdk";
+
+const ollamaProvider: ProviderAdapter = new OllamaAdapter({
+  endpoint: "http://localhost:11434",
+  model: "llama3.3",
+  fetch: async () => new Response("{}"),
+});
+
+const azureProvider = new AzureOpenAIAdapter({
+  endpoint: "https://example.openai.azure.com",
+  deployment: "support-chat",
+  apiVersion: "2024-10-21",
+  credential: {
+    type: "bearer",
+    async getCredential() { return "test-token"; },
+  },
+  fetch: async () => new Response("{}"),
+});
+
+function createDocumentedGenerationGateway(): SmartAIGateway {
+  const source = new FAQSource({
+    entries: [{ question: "Where are settings?", answer: "Open the settings page." }],
+    embeddingService: {
+      async initialize() {},
+      async getEmbedding() { return [1, 0]; },
+    },
+  });
+  return new SmartAIGateway({
+    sources: [source],
+    executionMode: "hybrid",
+    providers: [ollamaProvider, azureProvider],
+  });
+}
 
 async function runDocumentedExample(): Promise<void> {
   const embeddingService = new BrowserEmbeddingService();
@@ -81,6 +117,13 @@ async function runDocumentedMarkdownExample() {
 }
 
 describe("README usage example", () => {
+  it("type-checks the documented provider contract without making a model request", () => {
+    expect(ollamaProvider.providerType).toBe("local");
+    expect(ollamaProvider.model).toBe("llama3.3");
+    expect(azureProvider.providerType).toBe("remote");
+    expect(createDocumentedGenerationGateway()).toBeInstanceOf(SmartAIGateway);
+  });
+
   it("type-checks all documented package-root APIs without loading the model", () => {
     expect(runDocumentedExample).toBeTypeOf("function");
   });

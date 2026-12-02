@@ -139,6 +139,96 @@ for (const match of context.matches) {
 
 The method returns up to `limit` matches from all registered context-capable sources, ordered by confidence. Each match includes evidence, source and document identity, metadata, source-local and context ranks, similarity score, and confidence. `context.diagnostics` summarizes source participation, coverage, and value-free search failures. The result is retrieval evidence, not a generated answer; `ask()` remains unchanged and returns its existing single-result response. Treat evidence and metadata according to the sensitivity of the registered knowledge sources.
 
+## Provider Generation Contract
+
+Provider adapters implement the public `ProviderAdapter` contract. The gateway supplies a query, readonly evidence ordered by context rank, provenance references, and per-request execution settings. Adapters consume only this packaged request; they do not receive source instances or retrieval internals and do not perform retrieval.
+
+```ts
+import type {
+  ProviderAdapter,
+  ProviderGenerationRequest,
+} from "smart-ai-gateway-sdk";
+
+const ollamaProvider: ProviderAdapter = {
+  provider: "ollama",
+  providerType: "local",
+  model: "llama3.3",
+  metadata: { endpoint: "http://localhost:11434" },
+  async generate(request: ProviderGenerationRequest) {
+    return {
+      answer: "Generated answer",
+      provider: "ollama",
+      providerType: "local",
+      model: "llama3.3",
+      evidenceReferences: request.evidence.map(({ reference }) => reference),
+    };
+  },
+};
+```
+
+Provider credentials and endpoint configuration belong to the adapter's runtime configuration, not request metadata. Do not retain or expose credentials in provider metadata, errors, or provenance. Generated-answer metadata may identify the provider, its `local` or `remote` type, and the selected model when available; these fields are additive to `AskResult`. Generated confidence remains the strongest supporting retrieval confidence, not a model-reported probability. Provenance identifies evidence supplied to the model and does not guarantee that every generated claim is supported by it.
+
+## Ollama Adapter
+
+Configure Ollama with its local endpoint and model, then select `local-ai`. This mode only considers adapters classified as local and never falls back to a hosted provider.
+
+```ts
+import {
+  BrowserEmbeddingService,
+  FAQSource,
+  OllamaAdapter,
+  SmartAIGateway,
+} from "smart-ai-gateway-sdk";
+
+const ollama = new OllamaAdapter({
+  endpoint: "http://localhost:11434",
+  model: "llama3.3",
+});
+const gateway = new SmartAIGateway({
+  sources: [new FAQSource({
+    entries: [{ question: "Where are settings?", answer: "Open the settings page." }],
+    embeddingService: new BrowserEmbeddingService(),
+  })],
+  executionMode: "local-ai",
+  providers: [ollama],
+});
+```
+
+The endpoint is explicit and must be reachable by the runtime. Ollama requests remain directed to that configured endpoint; the SDK does not redirect local generation to a remote model.
+
+## Azure OpenAI Adapter
+
+Azure OpenAI is a remote provider and is eligible only in `hybrid` mode. Configure its HTTPS endpoint, deployment, API version, and a runtime credential callback. The SDK does not persist the returned credential or include it in provider metadata, errors, or provenance.
+
+```ts
+import {
+  AzureOpenAIAdapter,
+  SmartAIGateway,
+} from "smart-ai-gateway-sdk";
+
+declare const hostTokenProvider: {
+  getAccessToken(): Promise<string>;
+};
+
+const azure = new AzureOpenAIAdapter({
+  endpoint: "https://your-resource.openai.azure.com",
+  deployment: "support-chat",
+  apiVersion: "2024-10-21",
+  credential: {
+    type: "bearer",
+    getCredential: () => hostTokenProvider.getAccessToken(),
+  },
+});
+
+const gateway = new SmartAIGateway({
+  sources: [faqSource],
+  executionMode: "hybrid",
+  providers: [ollama, azure],
+});
+```
+
+The host must supply `hostTokenProvider` from its trusted authentication flow. Browser applications should use short-lived credentials or a trusted backend; a long-lived API key embedded in browser code is not protected by this SDK.
+
 ## How Routing Works
 
 ```text
@@ -163,6 +253,7 @@ The Router ignores failed sources, chooses the highest-confidence result, and us
 | `matchedSource` | Name of the selected source; omitted for escalation decisions. |
 | `reason` | `"Matched local source"`, `"Best result below threshold"`, or `"No local answer found"`. |
 | `processingTimeMs` | Time spent by the SDK through its routing decision; excludes any later host LLM request. |
+| `generation` | Optional additive metadata for an opted-in generated answer or generation attempt; does not change the required fields or retrieval-based confidence. |
 
 Local answer:
 

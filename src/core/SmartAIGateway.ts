@@ -1,13 +1,27 @@
 import type { SmartAIGatewayOptions } from "../models/SmartAIGatewayOptions.js";
-import type { AskResult } from "../models/AskResult.js";
+import type {
+  AskResult,
+  GeneratedAnswerMetadata,
+  ProviderAttemptMetadata,
+} from "../models/AskResult.js";
 import type { KnowledgeSource } from "../sources/KnowledgeSource.js";
 import type { GatewayMetrics } from "../analytics/GatewayMetrics.js";
 import { MetricsCollector } from "../analytics/MetricsCollector.js";
 import { collectRetrievalContext } from "../retrieval/RetrievalContextCollector.js";
 import type { RetrievalContext } from "../retrieval/RetrievalContextTypes.js";
+import type {
+  GatewayExecutionMode,
+  ProviderAdapter,
+  ProviderExecutionConfig,
+  ProviderGenerationSettings,
+} from "../providers/ProviderAdapter.js";
+import { packageRetrievalContext } from "../providers/packageRetrievalContext.js";
+import { selectEligibleProviders } from "../providers/selectEligibleProviders.js";
 import { Router } from "./Router.js";
 
 const DEFAULT_THRESHOLD = 0.85;
+const DEFAULT_GENERATION_TIMEOUT_MS = 30_000;
+const DEFAULT_GENERATION_CONTEXT_LIMIT = 5;
 
 /** Validates gateway configuration and initializes its registered sources. */
 export class SmartAIGateway {
@@ -19,6 +33,15 @@ export class SmartAIGateway {
 
   /** Registered source plugins. */
   readonly sources: readonly KnowledgeSource[];
+
+  /** Selected generation policy; defaults to retrieval-only. */
+  readonly executionMode: GatewayExecutionMode;
+
+  /** Explicitly configured provider adapters. */
+  readonly providers: readonly ProviderAdapter[];
+
+  /** Validated generation settings. */
+  readonly generationSettings: ProviderGenerationSettings;
 
   private readonly router: Router;
   private readonly metricsCollector: MetricsCollector;
@@ -51,9 +74,52 @@ export class SmartAIGateway {
       );
     }
 
+    const executionMode = options.executionMode ?? "retrieval-only";
+    if (!isExecutionMode(executionMode)) {
+      throw new TypeError("executionMode must be retrieval-only, local-ai, or hybrid.");
+    }
+    if (options.providers !== undefined && !Array.isArray(options.providers)) {
+      throw new TypeError("providers must be an array when provided.");
+    }
+    const providers = options.providers ?? [];
+    for (const provider of providers) {
+      if (
+        !provider ||
+        typeof provider.provider !== "string" ||
+        provider.provider.length === 0 ||
+        (provider.providerType !== "local" && provider.providerType !== "remote") ||
+        typeof provider.generate !== "function" ||
+        !provider.metadata ||
+        typeof provider.metadata !== "object"
+      ) {
+        throw new TypeError("Each provider must declare identity, type, metadata, and generate().");
+      }
+    }
+
+    const generation = options.generation ?? {};
+    const timeoutMs = generation.timeoutMs ?? DEFAULT_GENERATION_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new RangeError("generation.timeoutMs must be a finite positive number.");
+    }
+    if (
+      generation.temperature !== undefined &&
+      (!Number.isFinite(generation.temperature) || generation.temperature < 0 || generation.temperature > 2)
+    ) {
+      throw new RangeError("generation.temperature must be between 0 and 2.");
+    }
+    if (
+      generation.maxTokens !== undefined &&
+      (!Number.isInteger(generation.maxTokens) || generation.maxTokens <= 0)
+    ) {
+      throw new RangeError("generation.maxTokens must be a positive integer.");
+    }
+
     this.threshold = threshold;
     this.estimatedLlmCostPerCall = estimatedLlmCostPerCall;
     this.sources = Object.freeze([...options.sources]);
+    this.executionMode = executionMode;
+    this.providers = Object.freeze([...providers]);
+    this.generationSettings = Object.freeze({ ...generation, timeoutMs });
     this.router = new Router([...this.sources]);
     this.metricsCollector = new MetricsCollector(this.estimatedLlmCostPerCall);
   }
@@ -108,18 +174,7 @@ export class SmartAIGateway {
     const routedResult = await this.router.search(question);
 
     if (routedResult === null) {
-      const processingTimeMs = Math.max(
-        0,
-        globalThis.performance.now() - startedAt,
-      );
-      this.metricsCollector.recordEscalation(processingTimeMs);
-      return {
-        answer: "",
-        source: "llm",
-        confidence: 0,
-        reason: "No local answer found",
-        processingTimeMs,
-      };
+      return this.generateOrEscalate(question, 0, "No local answer found", startedAt);
     }
 
     if (routedResult.result.confidence >= this.threshold) {
@@ -138,6 +193,124 @@ export class SmartAIGateway {
       };
     }
 
+    return this.generateOrEscalate(
+      question,
+      routedResult.result.confidence,
+      "Best result below threshold",
+      startedAt,
+    );
+  }
+
+  /** Return an immutable snapshot of metrics for this gateway instance. */
+  getMetrics(): GatewayMetrics {
+    return this.metricsCollector.getMetrics();
+  }
+
+  private async generateOrEscalate(
+    query: string,
+    escalationConfidence: number,
+    reason: string,
+    startedAt: number,
+  ): Promise<AskResult> {
+    let generation: GeneratedAnswerMetadata | undefined;
+    if (this.executionMode !== "retrieval-only") {
+      generation = {
+        executionMode: this.executionMode,
+        attempted: false,
+        outcome: "not_attempted",
+      };
+      const providers = selectEligibleProviders(this.executionMode, this.providers);
+      if (providers.length > 0) {
+        const context = await this.retrieveContext(query, DEFAULT_GENERATION_CONTEXT_LIMIT);
+        if (context.matches.length > 0) {
+          const strongestConfidence = Math.max(
+            ...context.matches.map((match) => match.confidence),
+          );
+          const confidence = strongestConfidence;
+          const request = packageRetrievalContext(context, {
+            mode: this.executionMode,
+            timeoutMs: this.generationSettings.timeoutMs ?? DEFAULT_GENERATION_TIMEOUT_MS,
+            ...(this.generationSettings.temperature === undefined
+              ? {}
+              : { temperature: this.generationSettings.temperature }),
+            ...(this.generationSettings.maxTokens === undefined
+              ? {}
+              : { maxTokens: this.generationSettings.maxTokens }),
+          });
+          generation = {
+            executionMode: this.executionMode,
+            attempted: true,
+            outcome: "failure",
+            attempts: [],
+            evidenceReferences: request.evidence.map(({ reference }) => reference),
+          };
+          const attempts: ProviderAttemptMetadata[] = [];
+
+          for (const provider of providers) {
+            try {
+              const result = await this.generateWithTimeout(provider, request);
+              if (
+                typeof result.answer !== "string" ||
+                result.answer.trim().length === 0 ||
+                result.provider !== provider.provider ||
+                result.providerType !== provider.providerType
+              ) {
+                attempts.push({
+                  provider: provider.provider,
+                  providerType: provider.providerType,
+                  outcome: "invalid_response",
+                });
+                continue;
+              }
+
+              attempts.push({
+                provider: provider.provider,
+                providerType: provider.providerType,
+                outcome: "success",
+              });
+              const model = result.model ?? provider.model;
+              generation = {
+                executionMode: this.executionMode,
+                attempted: true,
+                outcome: "success",
+                attempts: Object.freeze([...attempts]),
+                provider: provider.provider,
+                providerType: provider.providerType,
+                ...(model === undefined ? {} : { model }),
+                evidenceReferences: request.evidence.map(({ reference }) => reference),
+              };
+              const processingTimeMs = Math.max(
+                0,
+                globalThis.performance.now() - startedAt,
+              );
+              this.metricsCollector.recordEscalation(processingTimeMs);
+              return {
+                answer: result.answer,
+                source: "llm",
+                confidence,
+                reason: "Generated answer",
+                processingTimeMs,
+                generation,
+              };
+            } catch (error) {
+              attempts.push({
+                provider: provider.provider,
+                providerType: provider.providerType,
+                outcome: error instanceof ProviderTimeoutError ? "timeout" : "provider_error",
+              });
+            }
+          }
+          generation = {
+            executionMode: this.executionMode,
+            attempted: true,
+            outcome: "failure",
+            attempts: Object.freeze([...attempts]),
+            evidenceReferences: request.evidence.map(({ reference }) => reference),
+          };
+        }
+      }
+    }
+
     const processingTimeMs = Math.max(
       0,
       globalThis.performance.now() - startedAt,
@@ -146,14 +319,49 @@ export class SmartAIGateway {
     return {
       answer: "",
       source: "llm",
-      confidence: routedResult.result.confidence,
-      reason: "Best result below threshold",
+      confidence: escalationConfidence,
+      reason,
       processingTimeMs,
+      ...(generation === undefined ? {} : { generation }),
     };
   }
 
-  /** Return an immutable snapshot of metrics for this gateway instance. */
-  getMetrics(): GatewayMetrics {
-    return this.metricsCollector.getMetrics();
+  private async generateWithTimeout(
+    provider: ProviderAdapter,
+    request: ReturnType<typeof packageRetrievalContext>,
+  ) {
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const timeoutMs = request.execution.timeoutMs;
+    const execution: ProviderExecutionConfig = {
+      ...request.execution,
+      signal: controller.signal,
+    };
+    const providerRequest = Object.freeze({ ...request, execution: Object.freeze(execution) });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        controller.abort();
+        reject(new ProviderTimeoutError());
+      }, timeoutMs);
+    });
+
+    try {
+      return await Promise.race([provider.generate(providerRequest), timeoutPromise]);
+    } finally {
+      if (timeout !== undefined) {
+        clearTimeout(timeout);
+      }
+    }
   }
+}
+
+class ProviderTimeoutError extends Error {
+  constructor() {
+    super("Provider request timed out.");
+    this.name = "ProviderTimeoutError";
+  }
+}
+
+function isExecutionMode(value: string): value is GatewayExecutionMode {
+  return value === "retrieval-only" || value === "local-ai" || value === "hybrid";
 }
