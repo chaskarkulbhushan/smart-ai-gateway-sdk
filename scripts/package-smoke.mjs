@@ -16,6 +16,7 @@ assert.deepEqual(Object.keys(commonJsSdk).sort(), [
   "MarkdownSource",
   "OllamaAdapter",
   "SmartAIGateway",
+  "WebLLMAdapter",
 ]);
 assert.equal("DefaultSemanticRetriever" in commonJsSdk, false);
 assert.equal("parseMarkdown" in commonJsSdk, false);
@@ -23,6 +24,8 @@ assert.equal(typeof esmSdk.OllamaAdapter, "function");
 assert.equal(typeof esmSdk.AzureOpenAIAdapter, "function");
 assert.equal(typeof commonJsSdk.OllamaAdapter, "function");
 assert.equal(typeof commonJsSdk.AzureOpenAIAdapter, "function");
+assert.equal(new esmSdk.WebLLMAdapter({ model: "model-id" }).providerType, "local");
+assert.equal(new commonJsSdk.WebLLMAdapter({ model: "model-id" }).providerType, "local");
 for (const internalName of [
   "RetrievalContext",
   "ContextMatch",

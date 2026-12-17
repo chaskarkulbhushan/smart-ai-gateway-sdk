@@ -1,11 +1,16 @@
-import { MarkdownSource, SmartAIGateway } from "smart-ai-gateway-sdk";
+import { MarkdownSource, SmartAIGateway, WebLLMAdapter } from "smart-ai-gateway-sdk";
 import type {
   EmbeddingService,
   KnowledgeSource,
   MarkdownDocument,
   MarkdownSourceOptions,
   RetrievalContext,
+  WebLLMAdapterOptions,
+  WebLLMInitializationProgress,
 } from "smart-ai-gateway-sdk";
+
+const webLLMOptions: WebLLMAdapterOptions = { model: "model-id", onProgress: (progress: WebLLMInitializationProgress) => { void progress; } };
+const webLLMProvider = new WebLLMAdapter(webLLMOptions);
 
 const documents: readonly MarkdownDocument[] = [
   { id: "guide", content: "# Guide", reference: "guide.md", metadata: { team: "platform" } },
@@ -30,6 +35,7 @@ type HiddenCollector = typeof import("smart-ai-gateway-sdk").collectRetrievalCon
 type HiddenRegistry = typeof import("smart-ai-gateway-sdk").registerContextSource;
 
 void source;
+void webLLMProvider;
 void contextPromise;
 void (null as unknown as ContextMatchFromResult);
 void (null as unknown as HiddenRetriever);

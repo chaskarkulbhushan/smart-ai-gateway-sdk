@@ -2,17 +2,17 @@
 
 ## Overview
 
-Smart AI Gateway SDK is a browser-first, local-first TypeScript SDK. It searches registered knowledge sources and evaluates their confidence before returning a local answer or an escalation decision.
+Smart AI Gateway SDK is a browser-first, local-first TypeScript SDK. It searches registered knowledge sources and evaluates their confidence before returning a local answer, an opt-in generated answer, or an escalation decision.
 
 ```text
 User Question
     -> SmartAIGateway
     -> Registered Knowledge Sources
     -> Confidence Evaluation
-    -> Local Answer OR Escalation Decision
+    -> Local Answer OR Optional Provider Generation OR Escalation Decision
 ```
 
-The SDK returns escalation decisions but never calls an LLM or sends question text to an LLM provider.
+  The default `retrieval-only` mode never calls a generation provider. Applications can opt into `local-ai` or `hybrid` mode and explicitly configure providers.
 
 ## Installation
 
@@ -120,7 +120,7 @@ const result = await gateway.ask("Where does documentation get searched?");
 console.log(result.answer, result.matchedSource);
 ```
 
-Each heading section is indexed with its heading context. A local match returns the original Markdown section as the answer. `ask()` does not return citations; retrieval-context matches include source metadata for applications that need to inspect document provenance. The SDK returns local evidence or an escalation decision and does not generate an answer.
+Each heading section is indexed with its heading context. A local match returns the original Markdown section as the answer. Retrieval-context matches include source metadata for applications that need to inspect document provenance. With the default retrieval-only configuration, `ask()` returns local evidence or an escalation decision without generating an answer.
 
 ## Multi-source Retrieval Context
 
@@ -137,7 +137,7 @@ for (const match of context.matches) {
 }
 ```
 
-The method returns up to `limit` matches from all registered context-capable sources, ordered by confidence. Each match includes evidence, source and document identity, metadata, source-local and context ranks, similarity score, and confidence. `context.diagnostics` summarizes source participation, coverage, and value-free search failures. The result is retrieval evidence, not a generated answer; `ask()` remains unchanged and returns its existing single-result response. Treat evidence and metadata according to the sensitivity of the registered knowledge sources.
+The method returns up to `limit` matches from all registered context-capable sources, ordered by confidence. Each match includes evidence, source and document identity, metadata, source-local and context ranks, similarity score, and confidence. `context.diagnostics` summarizes source participation, coverage, and value-free search failures. The result is retrieval evidence, not a generated answer. `ask()` returns its existing single-result response, with optional generation metadata when generation is enabled. Treat evidence and metadata according to the sensitivity of the registered knowledge sources.
 
 ## Provider Generation Contract
 
@@ -168,6 +168,38 @@ const ollamaProvider: ProviderAdapter = {
 
 Provider credentials and endpoint configuration belong to the adapter's runtime configuration, not request metadata. Do not retain or expose credentials in provider metadata, errors, or provenance. Generated-answer metadata may identify the provider, its `local` or `remote` type, and the selected model when available; these fields are additive to `AskResult`. Generated confidence remains the strongest supporting retrieval confidence, not a model-reported probability. Provenance identifies evidence supplied to the model and does not guarantee that every generated claim is supported by it.
 
+## WebLLM Adapter
+
+Run a supported WebLLM model in the browser without Ollama or an inference backend. Choose a model ID from the [WebLLM model list](https://webllm.mlc.ai/models/) and check its license and device memory requirements. The following small example model trades answer quality for lower resource use:
+
+```ts
+import { BrowserEmbeddingService, FAQSource, SmartAIGateway, WebLLMAdapter } from "smart-ai-gateway-sdk";
+
+const webllm = new WebLLMAdapter({
+  model: "SmolLM2-135M-Instruct-q0f16-MLC",
+  onProgress: ({ progress }) => console.log(`Model loading: ${Math.round(progress * 100)}%`),
+});
+await webllm.initialize();
+const gateway = new SmartAIGateway({
+  sources: [new FAQSource({
+    entries: [{ question: "Where are settings?", answer: "Open the settings page." }],
+    embeddingService: new BrowserEmbeddingService(),
+  })],
+  executionMode: "local-ai",
+  providers: [webllm],
+});
+const result = await gateway.ask("Where are the account preferences?");
+console.log(result.answer, result.generation?.outcome);
+```
+
+The gateway uses the provider only when no local answer meets the threshold and retrieval returns evidence. Use a WebGPU-capable browser in a secure context (HTTPS or localhost); WebGPU availability does not guarantee enough GPU memory for a model. Initialization fails clearly if the browser, device, model, or assets are unavailable. Imports and construction do not start a download. `initialize()` warms the model explicitly; generation also loads it lazily. First-time downloads can exceed the gateway's default 30-second provider timeout, so initialize before `ask()` or configure a longer `generation.timeoutMs`.
+
+WebLLM may download model weights, configuration, tokenizer, and WebAssembly runtime assets from third-party hosts such as Hugging Face and the WebLLM model library host. Allow the relevant hosts and WebAssembly in the application's CSP and CORS policy. Browser cache and storage quota, eviction, and network availability affect subsequent loads; offline operation is not guaranteed. Asset requests expose ordinary network metadata but do not include queries or retrieved evidence.
+
+Inference runs locally and does not send the query, evidence, or generated answer to an inference service. In `local-ai`, failure can fall back only to another configured local provider or escalation. In `hybrid`, a separately configured remote provider may receive the query and evidence after local failure. Cancellation rejects the request promptly, but GPU work or model downloads may continue in the background. Generated text can still be incorrect or influenced by untrusted evidence; provenance is not proof of factual grounding.
+
+For an opt-in real GPU smoke test, run `npx vite --host 127.0.0.1`, then open `http://127.0.0.1:5173/scripts/webllm-gpu-smoke.html` in a WebGPU-capable browser. It downloads the example model if needed, runs two initializations and grounded gateway requests, and reports progress, environment, timings, and failures. Add `?model=<WebLLM-model-id>` to select another prebuilt model. Cache use depends on browser policy; resource counts alone do not prove a cache hit.
+
 ## Ollama Adapter
 
 Configure Ollama with its local endpoint and model, then select `local-ai`. This mode only considers adapters classified as local and never falls back to a hosted provider.
@@ -194,7 +226,7 @@ const gateway = new SmartAIGateway({
 });
 ```
 
-The endpoint is explicit and must be reachable by the runtime. Ollama requests remain directed to that configured endpoint; the SDK does not redirect local generation to a remote model.
+The endpoint is explicit and must be reachable by the runtime. The adapter is classified as local, but the SDK does not enforce a loopback endpoint: configure a trusted local URL if queries and evidence must remain on the device. Standard `fetch` redirect behavior also applies.
 
 ## Azure OpenAI Adapter
 
@@ -236,10 +268,13 @@ Question
     -> Knowledge Sources (queried in parallel)
     -> Best Successful Result
     -> Threshold Evaluation
-    -> Local Answer OR Escalation Decision
+  -> Local Answer OR Retrieval Context
+  -> Eligible Provider OR Escalation Decision
 ```
 
-The Router ignores failed sources, chooses the highest-confidence result, and uses source registration order to break ties. A result equal to the threshold is local. If no source returns a result or the best confidence is below the threshold, the gateway returns an escalation decision.
+The Router ignores failed sources, chooses the highest-confidence result, and uses source registration order to break ties. A result equal to the threshold is local. Otherwise, `retrieval-only` returns an escalation decision. In `local-ai` or `hybrid`, the gateway collects up to five evidence matches and attempts eligible configured providers only when evidence is available. `local-ai` attempts local providers only; `hybrid` attempts local providers before explicitly configured remote providers. If none succeeds, the gateway returns an escalation decision.
+
+Optional `generation` settings apply to provider attempts: `timeoutMs` defaults to 30,000 milliseconds and must be positive, `temperature` must be between 0 and 2, and `maxTokens` must be a positive integer. The timeout applies to each provider attempt, including lazy model initialization.
 
 ## AskResult
 
@@ -247,12 +282,12 @@ The Router ignores failed sources, chooses the highest-confidence result, and us
 
 | Field | Meaning |
 | --- | --- |
-| `answer` | Local answer, or an empty string when the host should consider escalation. |
-| `source` | `"local"` for a local answer or `"llm"` for an escalation decision. |
-| `confidence` | Winning source confidence, or `0` when no source returned a result. |
-| `matchedSource` | Name of the selected source; omitted for escalation decisions. |
-| `reason` | `"Matched local source"`, `"Best result below threshold"`, or `"No local answer found"`. |
-| `processingTimeMs` | Time spent by the SDK through its routing decision; excludes any later host LLM request. |
+| `answer` | Local or generated answer, or an empty string for an escalation decision. |
+| `source` | `"local"` for a local source answer; `"llm"` for a generated answer or escalation decision. |
+| `confidence` | Winning source confidence for local answers and escalations, or `0` when no source returned a result; for generated answers, the strongest supplied retrieval confidence. |
+| `matchedSource` | Name of the selected source for local answers; omitted for generated answers and escalations. |
+| `reason` | `"Matched local source"`, `"Generated answer"`, `"Best result below threshold"`, or `"No local answer found"`. |
+| `processingTimeMs` | Time spent by the SDK, including provider attempts when enabled; excludes any later host LLM request. |
 | `generation` | Optional additive metadata for an opted-in generated answer or generation attempt; does not change the required fields or retrieval-based confidence. |
 
 Local answer:
@@ -280,11 +315,11 @@ Escalation decision:
 }
 ```
 
-## Escalation Does Not Mean LLM Call
+## Generation And Escalation
 
-`source === "llm"` means **the host application may call its preferred LLM provider**. It is not a generated answer and is not confirmation that a provider request occurred.
+`source === "llm"` alone does not say whether generation succeeded. Check `generation?.outcome === "success"` for a generated answer; otherwise the empty answer is an escalation decision that the host may handle. In opted-in modes, `generation` also records whether generation was attempted and the provider outcomes.
 
-The gateway does not call OpenAI, Azure OpenAI, or Copilot, and does not perform an HTTP request or `fetch()` for LLM escalation. The default Transformers.js runtime may fetch model/runtime assets if they are not cached; that separate setup traffic does not contain FAQ or question text.
+In `retrieval-only` mode the gateway never calls a generation provider. In `local-ai` it calls only configured local providers, which can include a configured Ollama endpoint or in-browser WebLLM. In `hybrid`, a configured Azure OpenAI or other remote provider may receive the query and evidence after local providers fail. Embedding and WebLLM runtimes may separately fetch uncached model assets; custom embedding services control their own data handling.
 
 ## Metrics
 
@@ -297,11 +332,11 @@ console.log(metrics.localHitRate, metrics.estimatedCostAvoidance);
 
 | Metric | Meaning |
 | --- | --- |
-| `totalQueries` | Number of completed local or escalation decisions. |
+| `totalQueries` | Number of completed queries, including generated answers and escalations. |
 | `localAnswers` | Number of queries answered locally. |
-| `llmFallbacks` | Number of escalation decisions, not observed provider calls. |
+| `llmFallbacks` | Number of results with `source: "llm"`, including generated answers and escalations; not a provider-call count. |
 | `localHitRate` | Local answers divided by total queries, as a percentage. |
-| `llmEscalationRate` | Escalation decisions divided by total queries, as a percentage. |
+| `llmEscalationRate` | Results with `source: "llm"` divided by total queries, as a percentage. |
 | `estimatedLlmCallsAvoided` | Count of local answers, treated as estimated avoided calls. |
 | `averageResponseTime` | Average SDK processing time in milliseconds. |
 | `estimatedCostAvoidance` | Estimated avoided calls multiplied by the configured per-call estimate. |
@@ -321,7 +356,7 @@ Example snapshot after 100 decisions:
 }
 ```
 
-The estimate can help a host application report local-resolution impact. It is not a billing record: the SDK does not observe whether an escalated request was sent or what a provider charged.
+The estimate can help a host application report local-resolution impact. It is not a billing record and does not count provider attempts or actual provider charges.
 
 ## Cost Avoidance
 
@@ -335,21 +370,18 @@ const gateway = new SmartAIGateway({
 });
 ```
 
-Each local answer adds this estimate to `estimatedCostAvoidance`. Escalation decisions do not add to avoided cost.
+Each local source answer adds this estimate to `estimatedCostAvoidance`. Generated answers and escalation decisions do not add to avoided cost.
 
 ## Browser Support
 
-The current browser support target is current evergreen Chrome, Edge, Firefox, and Safari. Transformers.js currently uses the WebAssembly backend in browsers. WebGPU is a future runtime capability; it is not enabled by the installed Transformers.js version. Cross-browser smoke verification is tracked separately.
+The browser support target for retrieval is current evergreen Chrome, Edge, Firefox, and Safari. The installed Transformers.js embedding runtime uses WebAssembly in browsers. WebLLM generation separately requires WebGPU, a compatible device, and a secure context; availability varies by browser and device. Cross-browser smoke verification is tracked separately.
 
 ## Architecture
 
 ```text
 Application
-    -> SmartAIGateway
-    -> Router
-    -> KnowledgeSource[]
-    -> FAQSource
-    -> BrowserEmbeddingService
+  -> SmartAIGateway -> Router -> KnowledgeSource[] -> EmbeddingService
+            -> RetrievalContext -> ProviderAdapter (optional)
 ```
 
 ## Development

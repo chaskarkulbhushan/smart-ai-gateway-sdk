@@ -125,6 +125,7 @@ describe("public SDK entry point", () => {
       "MarkdownSource",
       "OllamaAdapter",
       "SmartAIGateway",
+      "WebLLMAdapter",
     ]);
     expect(gateway).toBeInstanceOf(SmartAIGateway);
     expect(askResult.source).toBe("llm");

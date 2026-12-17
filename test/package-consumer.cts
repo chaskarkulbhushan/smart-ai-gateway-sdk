@@ -5,6 +5,8 @@ const documents: readonly sdk.MarkdownDocument[] = [
 ];
 const options: sdk.MarkdownSourceOptions = { documents };
 const source: sdk.KnowledgeSource = new sdk.MarkdownSource(options);
+const webLLMOptions: sdk.WebLLMAdapterOptions = { model: "model-id" };
+const webLLMProvider: sdk.ProviderAdapter = new sdk.WebLLMAdapter(webLLMOptions);
 const gateway = new sdk.SmartAIGateway({ sources: [source] });
 const contextPromise: Promise<sdk.RetrievalContext> = gateway.retrieveContext("query", 5);
 
@@ -18,6 +20,7 @@ type HiddenCollector = typeof sdk.collectRetrievalContext;
 type HiddenRegistry = typeof sdk.registerContextSource;
 
 void source;
+void webLLMProvider;
 void contextPromise;
 void (null as unknown as HiddenRetriever);
 void (null as unknown as HiddenParser);

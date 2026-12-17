@@ -340,8 +340,8 @@ export class SmartAIGateway {
     const providerRequest = Object.freeze({ ...request, execution: Object.freeze(execution) });
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeout = setTimeout(() => {
-        controller.abort();
         reject(new ProviderTimeoutError());
+        controller.abort();
       }, timeoutMs);
     });
 

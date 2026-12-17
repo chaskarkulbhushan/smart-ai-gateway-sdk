@@ -5,6 +5,7 @@ export { MarkdownSource } from "./sources/MarkdownSource.js";
 export { BrowserEmbeddingService } from "./embeddings/BrowserEmbeddingService.js";
 export { OllamaAdapter } from "./providers/OllamaAdapter.js";
 export { AzureOpenAIAdapter } from "./providers/AzureOpenAIAdapter.js";
+export { WebLLMAdapter } from "./providers/WebLLMAdapter.js";
 
 export type { SmartAIGatewayOptions } from "./models/SmartAIGatewayOptions.js";
 export type { KnowledgeSource } from "./sources/KnowledgeSource.js";
@@ -31,6 +32,7 @@ export type {
   ProviderType,
 } from "./providers/ProviderAdapter.js";
 export type { OllamaAdapterOptions } from "./providers/OllamaAdapter.js";
+export type { WebLLMAdapterOptions, WebLLMInitializationProgress } from "./providers/WebLLMAdapter.js";
 export type {
   AzureOpenAIAdapterOptions,
   AzureOpenAICredentialSource,

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>WebLLM GPU smoke test</title></head>
+<body>
+<h1>WebLLM GPU smoke test</h1>
+<pre id="result">Running...</pre>
+<script type="module">
+import { FAQSource, SmartAIGateway, WebLLMAdapter } from "/src/index.ts";
+
+const output = document.querySelector("#result");
+const model = new URLSearchParams(location.search).get("model") || "SmolLM2-135M-Instruct-q0f16-MLC";
+const report = { browser: navigator.userAgent, model, secureContext: isSecureContext, online: navigator.onLine, runs: [] };
+const update = () => { output.textContent = JSON.stringify(report, null, 2); };
+
+try {
+  if (!navigator.gpu) throw new Error("WebGPU is unavailable in this browser context.");
+  const gpu = await navigator.gpu.requestAdapter();
+  if (!gpu) throw new Error("No WebGPU adapter is available.");
+  report.gpu = gpu.info ? { vendor: gpu.info.vendor, architecture: gpu.info.architecture, device: gpu.info.device, description: gpu.info.description } : "Adapter information unavailable";
+  report.cache = "Browser-managed cache; state and cross-origin transfer sizes may be unavailable.";
+
+  for (const runName of ["first", "repeat"]) {
+    const run = { name: runName, progressEvents: 0, lastProgress: null };
+    report.runs.push(run);
+    update();
+    const adapter = new WebLLMAdapter({ model, onProgress: ({ progress }) => { run.progressEvents++; run.lastProgress = progress; update(); } });
+    const started = performance.now();
+    await adapter.initialize();
+    run.initializationMs = Math.round(performance.now() - started);
+    if (run.progressEvents === 0) throw new Error("Model initialization did not report progress.");
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "The launch code is BLUEBIRD." }],
+        embeddingService: { async initialize() {}, async getEmbedding(text) { return text === "faq question" ? [1, 0] : [0, 1]; } },
+      })],
+      executionMode: "local-ai",
+      generation: { timeoutMs: 180000, maxTokens: 48, temperature: 0 },
+      providers: [adapter],
+    });
+    const result = await gateway.ask("What is the launch code?");
+    if (result.generation?.outcome !== "success" || result.generation.provider !== "webllm" ||
+      !result.generation.evidenceReferences?.includes("FAQSource:faq%3A0") ||
+      !result.answer.toUpperCase().includes("BLUEBIRD")) {
+      throw new Error(`Gateway generation failed: ${JSON.stringify(result.generation)}`);
+    }
+    run.answer = result.answer;
+    run.evidenceReferences = result.generation.evidenceReferences;
+    run.assetResourceEntries = performance.getEntriesByType("resource").length;
+    update();
+  }
+  report.status = "passed";
+} catch (error) {
+  report.status = "failed";
+  report.error = error instanceof Error ? error.message : String(error);
+}
+update();
+</script>
+</body>
+</html>

@@ -7,6 +7,7 @@ import {
   MarkdownSource,
   OllamaAdapter,
   SmartAIGateway,
+  WebLLMAdapter,
   type AskResult,
   type EmbeddingService,
   type FAQEntry,
@@ -117,6 +118,23 @@ async function runDocumentedMarkdownExample() {
 }
 
 describe("README usage example", () => {
+  it("constructs the documented browser-local provider without downloading a model", () => {
+    const webllm = new WebLLMAdapter({
+      model: "SmolLM2-135M-Instruct-q0f16-MLC",
+      onProgress: ({ progress }) => { void progress; },
+    });
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "Where are settings?", answer: "Open the settings page." }],
+        embeddingService: new BrowserEmbeddingService(),
+      })],
+      executionMode: "local-ai",
+      providers: [webllm],
+    });
+    expect(webllm.initialize).toBeTypeOf("function");
+    expect(gateway.providers).toContain(webllm);
+  });
+
   it("type-checks the documented provider contract without making a model request", () => {
     expect(ollamaProvider.providerType).toBe("local");
     expect(ollamaProvider.model).toBe("llama3.3");
