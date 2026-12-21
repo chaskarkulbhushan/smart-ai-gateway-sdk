@@ -43,6 +43,12 @@ export class SmartAIGateway {
   /** Validated generation settings. */
   readonly generationSettings: ProviderGenerationSettings;
 
+  /** Validated retrieval-context evidence selection settings. */
+  readonly retrievalContextSettings: Readonly<{
+    topK: number;
+    minConfidence?: number;
+  }>;
+
   private readonly router: Router;
   private readonly metricsCollector: MetricsCollector;
   private initialized = false;
@@ -114,12 +120,51 @@ export class SmartAIGateway {
       throw new RangeError("generation.maxTokens must be a positive integer.");
     }
 
+    const retrievalContext = options.retrievalContext;
+    if (
+      retrievalContext !== undefined &&
+      (retrievalContext === null || typeof retrievalContext !== "object" || Array.isArray(retrievalContext))
+    ) {
+      throw new TypeError("retrievalContext must be an object when provided.");
+    }
+    const configuredRetrievalContextTopK = retrievalContext?.topK;
+    const retrievalContextTopK = configuredRetrievalContextTopK ?? DEFAULT_GENERATION_CONTEXT_LIMIT;
+    if (
+      configuredRetrievalContextTopK !== undefined &&
+      (
+        typeof configuredRetrievalContextTopK !== "number" ||
+        !Number.isFinite(configuredRetrievalContextTopK) ||
+        !Number.isInteger(configuredRetrievalContextTopK) ||
+        configuredRetrievalContextTopK <= 0
+      )
+    ) {
+      throw new RangeError("retrievalContext.topK must be a finite positive integer.");
+    }
+    const retrievalContextMinConfidence = retrievalContext?.minConfidence;
+    if (
+      retrievalContextMinConfidence !== undefined &&
+      (
+        typeof retrievalContextMinConfidence !== "number" ||
+        !Number.isFinite(retrievalContextMinConfidence) ||
+        retrievalContextMinConfidence < 0 ||
+        retrievalContextMinConfidence > 1
+      )
+    ) {
+      throw new RangeError("retrievalContext.minConfidence must be a finite number between 0 and 1.");
+    }
+
     this.threshold = threshold;
     this.estimatedLlmCostPerCall = estimatedLlmCostPerCall;
     this.sources = Object.freeze([...options.sources]);
     this.executionMode = executionMode;
     this.providers = Object.freeze([...providers]);
     this.generationSettings = Object.freeze({ ...generation, timeoutMs });
+    this.retrievalContextSettings = Object.freeze({
+      topK: retrievalContextTopK,
+      ...(retrievalContextMinConfidence === undefined
+        ? {}
+        : { minConfidence: retrievalContextMinConfidence }),
+    });
     this.router = new Router([...this.sources]);
     this.metricsCollector = new MetricsCollector(this.estimatedLlmCostPerCall);
   }
@@ -160,8 +205,14 @@ export class SmartAIGateway {
    * @param query Query to search across registered sources.
    * @param limit Maximum total number of matches to return.
    */
-  retrieveContext(query: string, limit: number): Promise<RetrievalContext> {
-    return collectRetrievalContext(this.sources, query, limit);
+  retrieveContext(query: string, limit?: number): Promise<RetrievalContext> {
+    const effectiveLimit = limit ?? this.retrievalContextSettings.topK;
+    return collectRetrievalContext(
+      this.sources,
+      query,
+      effectiveLimit,
+      this.retrievalContextSettings.minConfidence,
+    );
   }
 
   /**
@@ -221,7 +272,7 @@ export class SmartAIGateway {
       };
       const providers = selectEligibleProviders(this.executionMode, this.providers);
       if (providers.length > 0) {
-        const context = await this.retrieveContext(query, DEFAULT_GENERATION_CONTEXT_LIMIT);
+        const context = await this.retrieveContext(query);
         if (context.matches.length > 0) {
           const strongestConfidence = Math.max(
             ...context.matches.map((match) => match.confidence),

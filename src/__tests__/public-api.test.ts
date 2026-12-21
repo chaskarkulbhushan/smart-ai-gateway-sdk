@@ -24,6 +24,7 @@ import type {
   MarkdownDocument,
   MarkdownSourceOptions,
   RetrievalContext,
+  RetrievalContextOptions,
   SmartAIGatewayOptions,
 } from "../index.js";
 
@@ -116,6 +117,16 @@ describe("public SDK entry point", () => {
     expect(publicApi).not.toHaveProperty("DefaultSemanticRetriever");
     expect(publicApi).not.toHaveProperty("parseMarkdown");
     expect(publicApi).not.toHaveProperty("collectRetrievalContext");
+
+    const retrievalContextOptions: RetrievalContextOptions = {
+      topK: 3,
+      minConfidence: 0.70,
+    };
+    const retrievalGatewayOptions: SmartAIGatewayOptions = {
+      sources: [],
+      retrievalContext: retrievalContextOptions,
+    };
+    expect(retrievalGatewayOptions.retrievalContext).toEqual(retrievalContextOptions);
     expect(publicApi).not.toHaveProperty("registerContextSource");
     expect(Object.keys(publicApi).sort()).toEqual([
       "AzureOpenAIAdapter",

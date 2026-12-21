@@ -7,7 +7,10 @@ export { OllamaAdapter } from "./providers/OllamaAdapter.js";
 export { AzureOpenAIAdapter } from "./providers/AzureOpenAIAdapter.js";
 export { WebLLMAdapter } from "./providers/WebLLMAdapter.js";
 
-export type { SmartAIGatewayOptions } from "./models/SmartAIGatewayOptions.js";
+export type {
+  RetrievalContextOptions,
+  SmartAIGatewayOptions,
+} from "./models/SmartAIGatewayOptions.js";
 export type { KnowledgeSource } from "./sources/KnowledgeSource.js";
 export type { EmbeddingService } from "./embeddings/EmbeddingService.js";
 export type { AskResult } from "./models/AskResult.js";

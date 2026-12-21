@@ -5,6 +5,7 @@ import type {
   MarkdownDocument,
   MarkdownSourceOptions,
   RetrievalContext,
+  RetrievalContextOptions,
   WebLLMAdapterOptions,
   WebLLMInitializationProgress,
 } from "smart-ai-gateway-sdk";
@@ -21,7 +22,8 @@ const embeddingService: EmbeddingService = {
 };
 const options: MarkdownSourceOptions = { documents, embeddingService };
 const source: KnowledgeSource = new MarkdownSource(options);
-const gateway = new SmartAIGateway({ sources: [source] });
+const retrievalContextOptions: RetrievalContextOptions = { topK: 3, minConfidence: 0.70 };
+const gateway = new SmartAIGateway({ sources: [source], retrievalContext: retrievalContextOptions });
 const contextPromise: Promise<RetrievalContext> = gateway.retrieveContext("query", 5);
 type ContextMatchFromResult = RetrievalContext["matches"][number];
 
@@ -37,6 +39,7 @@ type HiddenRegistry = typeof import("smart-ai-gateway-sdk").registerContextSourc
 void source;
 void webLLMProvider;
 void contextPromise;
+void retrievalContextOptions;
 void (null as unknown as ContextMatchFromResult);
 void (null as unknown as HiddenRetriever);
 void (null as unknown as HiddenParser);

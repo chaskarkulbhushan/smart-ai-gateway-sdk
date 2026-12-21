@@ -110,6 +110,73 @@ describe("SmartAIGateway generation", () => {
     expect(provider.generate).not.toHaveBeenCalled();
   });
 
+  it("packages only qualifying evidence with consecutive context ranks", async () => {
+    const provider = createProvider();
+    const faq = new FAQSource({
+      entries: [
+        { question: "strong faq", answer: "Strong evidence." },
+        { question: "weak faq", answer: "Weak evidence." },
+      ],
+      embeddingService: {
+        async initialize() {},
+        async getEmbedding(text: string) {
+          if (text === "strong faq") return [0.8, 0.6];
+          if (text === "weak faq") return [0, 1];
+          return [1, 0];
+        },
+      },
+    });
+    const gateway = new SmartAIGateway({
+      sources: [faq],
+      threshold: 0.95,
+      executionMode: "local-ai",
+      providers: [provider],
+      retrievalContext: { topK: 2, minConfidence: 0.70 },
+    });
+
+    const result = await gateway.ask("strong query");
+
+    expect(result.generation).toMatchObject({ attempted: true, outcome: "success" });
+    expect(provider.generate).toHaveBeenCalledWith(expect.objectContaining({
+      evidence: [expect.objectContaining({
+        evidence: "Strong evidence.",
+        contextRank: 1,
+        confidence: 0.9,
+      })],
+    }));
+    const request = vi.mocked(provider.generate).mock.calls[0]?.[0];
+    expect(request?.evidence).toHaveLength(1);
+    expect(request?.evidence.map(({ evidence }) => evidence)).not.toContain("Weak evidence.");
+  });
+
+  it("does not attempt generation when relevance filtering removes all evidence", async () => {
+    const provider = createProvider();
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "Filtered evidence." }],
+        embeddingService: createEmbeddingService([0, 1]),
+      })],
+      executionMode: "local-ai",
+      providers: [provider],
+      retrievalContext: { minConfidence: 1 },
+    });
+
+    const result = await gateway.ask("weak query");
+
+    expect(result).toMatchObject({
+      answer: "",
+      source: "llm",
+      generation: { attempted: false, outcome: "not_attempted" },
+    });
+    expect(result.generation).not.toHaveProperty("attempts");
+    expect(provider.generate).not.toHaveBeenCalled();
+    expect(gateway.getMetrics()).toMatchObject({
+      totalQueries: 1,
+      llmFallbacks: 1,
+      localAnswers: 0,
+    });
+  });
+
   it("does not attempt generation when opted-in retrieval has no context evidence", async () => {
     const provider = createProvider();
     const source: KnowledgeSource = {

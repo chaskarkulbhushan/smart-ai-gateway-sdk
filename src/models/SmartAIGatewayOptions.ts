@@ -5,6 +5,14 @@ import type {
   ProviderGenerationSettings,
 } from "../providers/ProviderAdapter.js";
 
+/** Optional retrieval-evidence selection settings. */
+export interface RetrievalContextOptions {
+  /** Maximum total context matches; defaults to 5 for provider generation. */
+  topK?: number;
+  /** Inclusive minimum confidence for retained generation evidence. */
+  minConfidence?: number;
+}
+
 /** Configuration accepted by SmartAIGateway. */
 export interface SmartAIGatewayOptions {
   /** Confidence boundary reserved for gateway routing; defaults to 0.85. */
@@ -19,4 +27,6 @@ export interface SmartAIGatewayOptions {
   providers?: readonly ProviderAdapter[];
   /** Per-request generation settings. */
   generation?: ProviderGenerationSettings;
+  /** Optional retrieval-context evidence selection settings. */
+  retrievalContext?: RetrievalContextOptions;
 }

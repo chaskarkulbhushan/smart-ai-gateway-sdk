@@ -23,6 +23,9 @@ export interface ContextSourceFailure {
 }
 
 export interface ContextDiagnostics {
+  readonly candidateMatchCount?: number;
+  readonly retainedMatchCount?: number;
+  readonly filteredMatchCount?: number;
   readonly participatingSourceCount: number;
   readonly successfulSourceCount: number;
   readonly failedSourceCount: number;

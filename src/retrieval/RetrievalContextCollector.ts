@@ -11,8 +11,10 @@ export async function collectRetrievalContext(
   sources: readonly KnowledgeSource[],
   query: string,
   limit: number,
+  minConfidence?: number,
 ): Promise<RetrievalContext> {
   validateLimit(limit);
+  validateOptionalMinConfidence(minConfidence);
   if (limit === 0) {
     return createContext(query, [], emptyDiagnostics());
   }
@@ -58,11 +60,15 @@ export async function collectRetrievalContext(
     }
     return left.sourceRank - right.sourceRank;
   });
-  const matches = candidates.slice(0, limit).map((match, index) =>
-    Object.freeze({ ...match, contextRank: index + 1 }),
-  );
+  const rankedCandidates = candidates.slice(0, limit);
+  const matches = rankedCandidates
+    .filter((match) => minConfidence === undefined || match.confidence >= minConfidence)
+    .map((match, index) => Object.freeze({ ...match, contextRank: index + 1 }));
   const contributingSourceCount = new Set(matches.map((match) => match.sourceIndex)).size;
   const diagnostics: ContextDiagnostics = {
+    candidateMatchCount: rankedCandidates.length,
+    retainedMatchCount: matches.length,
+    filteredMatchCount: rankedCandidates.length - matches.length,
     participatingSourceCount: registrations.length,
     successfulSourceCount,
     failedSourceCount: failures.length,
@@ -84,8 +90,25 @@ function validateLimit(limit: number): void {
   }
 }
 
+function validateOptionalMinConfidence(minConfidence: number | undefined): void {
+  if (
+    minConfidence !== undefined &&
+    (
+      typeof minConfidence !== "number" ||
+      !Number.isFinite(minConfidence) ||
+      minConfidence < 0 ||
+      minConfidence > 1
+    )
+  ) {
+    throw new RangeError("retrievalContext.minConfidence must be a finite number between 0 and 1.");
+  }
+}
+
 function emptyDiagnostics(): ContextDiagnostics {
   return {
+    candidateMatchCount: 0,
+    retainedMatchCount: 0,
+    filteredMatchCount: 0,
     participatingSourceCount: 0,
     successfulSourceCount: 0,
     failedSourceCount: 0,

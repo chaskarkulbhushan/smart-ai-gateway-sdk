@@ -6,6 +6,33 @@ import { JsonSource } from "../sources/JsonSource.js";
 import { MarkdownSource } from "../sources/MarkdownSource.js";
 
 describe("retrieval context gateway compatibility", () => {
+  it("uses configured topK by default and lets explicit limits override it", async () => {
+    const faq = new FAQSource({
+      entries: [
+        { question: "payslip", answer: "Payslip answer" },
+        { question: "absence", answer: "Absence answer" },
+      ],
+      embeddingService: {
+        async initialize() {},
+        async getEmbedding(text: string) {
+          if (text === "payslip") return [1, 0];
+          if (text === "absence") return [0, 1];
+          return text === "payslip query" ? [1, 0] : [0, 1];
+        },
+      },
+    });
+    const gateway = new SmartAIGateway({
+      sources: [faq],
+      retrievalContext: { topK: 1 },
+    });
+
+    const configured = await gateway.retrieveContext("payslip query");
+    const overridden = await gateway.retrieveContext("payslip query", 2);
+
+    expect(configured.matches).toHaveLength(1);
+    expect(overridden.matches).toHaveLength(2);
+  });
+
   it("keeps ask's single-winner response and metrics unchanged", async () => {
     const vectors: Record<string, number[]> = {
       "FAQ question": [0, 1],

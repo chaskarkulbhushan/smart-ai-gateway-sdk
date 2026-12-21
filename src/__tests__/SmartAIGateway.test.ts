@@ -102,12 +102,39 @@ describe("SmartAIGateway initialization and configuration", () => {
     expect(source.initialize).toHaveBeenCalledTimes(2);
   });
 
-  it("defaults threshold and estimated call cost", () => {
+  it("defaults threshold, estimated call cost, and retrieval context", () => {
     const gateway = new SmartAIGateway(createGatewayOptions());
 
     expect(gateway.threshold).toBe(0.85);
     expect(gateway.estimatedLlmCostPerCall).toBe(0);
+    expect(gateway.retrievalContextSettings).toEqual({ topK: 5 });
   });
+
+  it("accepts retrieval context topK and inclusive minConfidence", () => {
+    const gateway = new SmartAIGateway(createGatewayOptions(undefined, {
+      retrievalContext: { topK: 3, minConfidence: 0.70 },
+    }));
+
+    expect(gateway.retrievalContextSettings).toEqual({ topK: 3, minConfidence: 0.70 });
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "5", null])(
+    "rejects invalid retrievalContext.topK %s",
+    (topK) => {
+      expect(() => new SmartAIGateway(createGatewayOptions(undefined, {
+        retrievalContext: { topK: topK as number },
+      }))).toThrow("retrievalContext.topK must be a finite positive integer.");
+    },
+  );
+
+  it.each([-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY, "0.7", null])(
+    "rejects invalid retrievalContext.minConfidence %s",
+    (minConfidence) => {
+      expect(() => new SmartAIGateway(createGatewayOptions(undefined, {
+        retrievalContext: { minConfidence: minConfidence as number },
+      }))).toThrow("retrievalContext.minConfidence must be a finite number between 0 and 1.");
+    },
+  );
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -0.01, 1.01])(
     "rejects invalid threshold %s",

@@ -47,6 +47,9 @@ describe("retrieval context collection boundaries", () => {
       query: "query",
       matches: [],
       diagnostics: {
+        candidateMatchCount: 0,
+        retainedMatchCount: 0,
+        filteredMatchCount: 0,
         participatingSourceCount: 0,
         successfulSourceCount: 0,
         failedSourceCount: 0,
@@ -60,6 +63,103 @@ describe("retrieval context collection boundaries", () => {
     expect(adapter.initialize).not.toHaveBeenCalled();
     expect(adapter.searchMany).not.toHaveBeenCalled();
     expect(Object.isFrozen(context)).toBe(true);
+  });
+
+  it("filters inclusively and reassigns consecutive context ranks", async () => {
+    const source = createSource("TestSource");
+    registerContextSource(source, createAdapter(async () => [
+      {
+        evidence: "high",
+        documentId: "doc-high",
+        chunkId: "chunk-high",
+        retrievalDocumentId: "retrieval-high",
+        documentMetadata: { section: "one" },
+        sourceRank: 1,
+        score: 0.8,
+        confidence: 0.9,
+      },
+      {
+        evidence: "low",
+        documentId: "doc-low",
+        chunkId: undefined,
+        retrievalDocumentId: "retrieval-low",
+        documentMetadata: {},
+        sourceRank: 2,
+        score: 0.1,
+        confidence: 0.55,
+      },
+    ]));
+
+    const context = await collectRetrievalContext([source], "payslip", 5, 0.70);
+
+    expect(context.matches).toHaveLength(1);
+    expect(context.matches[0]).toMatchObject({
+      evidence: "high",
+      documentId: "doc-high",
+      chunkId: "chunk-high",
+      retrievalDocumentId: "retrieval-high",
+      sourceRank: 1,
+      contextRank: 1,
+      score: 0.8,
+      confidence: 0.9,
+    });
+    expect(context.diagnostics).toMatchObject({
+      candidateMatchCount: 2,
+      retainedMatchCount: 1,
+      filteredMatchCount: 1,
+      matchCount: 1,
+      contributingSourceCount: 1,
+    });
+  });
+
+  it("accepts confidence exactly equal to minConfidence and leaves fewer-than-k results", async () => {
+    const source = createSource("TestSource");
+    registerContextSource(source, createAdapter(async () => [
+      {
+        evidence: "boundary",
+        documentId: "doc",
+        chunkId: undefined,
+        retrievalDocumentId: "retrieval",
+        documentMetadata: {},
+        sourceRank: 1,
+        score: 0.4,
+        confidence: 0.70,
+      },
+    ]));
+
+    const context = await collectRetrievalContext([source], "query", 5, 0.70);
+
+    expect(context.matches).toHaveLength(1);
+    expect(context.matches[0]?.contextRank).toBe(1);
+  });
+
+  it("returns empty matches and zero retained diagnostics when all candidates are filtered", async () => {
+    const source = createSource("TestSource");
+    registerContextSource(source, createAdapter(async () => [
+      {
+        evidence: "low",
+        documentId: "doc",
+        chunkId: undefined,
+        retrievalDocumentId: "retrieval",
+        documentMetadata: {},
+        sourceRank: 1,
+        score: -0.1,
+        confidence: 0.45,
+      },
+    ]));
+
+    const context = await collectRetrievalContext([source], "query", 5, 0.70);
+
+    expect(context.matches).toEqual([]);
+    expect(context.diagnostics).toMatchObject({
+      candidateMatchCount: 1,
+      retainedMatchCount: 0,
+      filteredMatchCount: 1,
+      matchCount: 0,
+      contributingSourceCount: 0,
+      evidenceCharacterCount: 0,
+      sourceCoverage: 0,
+    });
   });
 
   it("returns empty results for unsupported sources and keeps fewer-than-k matches", async () => {
@@ -215,6 +315,9 @@ describe("retrieval context collection boundaries", () => {
 
     expect(context.matches).toHaveLength(1);
     expect(context.diagnostics).toEqual({
+      candidateMatchCount: 1,
+      retainedMatchCount: 1,
+      filteredMatchCount: 0,
       participatingSourceCount: 3,
       successfulSourceCount: 2,
       failedSourceCount: 1,
