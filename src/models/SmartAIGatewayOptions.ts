@@ -5,6 +5,9 @@ import type {
   ProviderGenerationSettings,
 } from "../providers/ProviderAdapter.js";
 
+/** Controls whether known answers or provider generation take precedence. */
+export type AnswerStrategy = "retrieval-first" | "generate-first";
+
 /** Optional retrieval-evidence selection settings. */
 export interface RetrievalContextOptions {
   /** Maximum total context matches; defaults to 5 for provider generation. */
@@ -29,4 +32,6 @@ export interface SmartAIGatewayOptions {
   generation?: ProviderGenerationSettings;
   /** Optional retrieval-context evidence selection settings. */
   retrievalContext?: RetrievalContextOptions;
+  /** Answer precedence; defaults to retrieval-first. */
+  answerStrategy?: AnswerStrategy | undefined;
 }

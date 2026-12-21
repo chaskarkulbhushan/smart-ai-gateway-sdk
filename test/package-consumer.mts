@@ -4,6 +4,7 @@ import type {
   KnowledgeSource,
   MarkdownDocument,
   MarkdownSourceOptions,
+  AnswerStrategy,
   RetrievalContext,
   RetrievalContextOptions,
   WebLLMAdapterOptions,
@@ -23,7 +24,8 @@ const embeddingService: EmbeddingService = {
 const options: MarkdownSourceOptions = { documents, embeddingService };
 const source: KnowledgeSource = new MarkdownSource(options);
 const retrievalContextOptions: RetrievalContextOptions = { topK: 3, minConfidence: 0.70 };
-const gateway = new SmartAIGateway({ sources: [source], retrievalContext: retrievalContextOptions });
+const answerStrategy: AnswerStrategy = "generate-first";
+const gateway = new SmartAIGateway({ sources: [source], retrievalContext: retrievalContextOptions, answerStrategy });
 const contextPromise: Promise<RetrievalContext> = gateway.retrieveContext("query", 5);
 type ContextMatchFromResult = RetrievalContext["matches"][number];
 

@@ -35,6 +35,101 @@ function createProvider(): ProviderAdapter {
 }
 
 describe("SmartAIGateway generation", () => {
+  it("generate-first attempts provider generation for a threshold-qualified local result", async () => {
+    const provider = createProvider();
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "Retrieved answer." }],
+        embeddingService: createEmbeddingService([1, 0]),
+      })],
+      threshold: 0.75,
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [provider],
+    });
+
+    const result = await gateway.ask("faq question");
+
+    expect(result).toMatchObject({
+      source: "llm",
+      reason: "Generated answer",
+      generation: { attempted: true, outcome: "success", provider: "ollama" },
+    });
+    expect(provider.generate).toHaveBeenCalledOnce();
+  });
+
+  it("generate-first returns direct local when no evidence exists but threshold is met", async () => {
+    const provider = createProvider();
+    const source: KnowledgeSource = {
+      async initialize() {},
+      async search() { return { answer: "Strong local answer", confidence: 0.90 }; },
+      getName() { return "non-context-source"; },
+    };
+    const gateway = new SmartAIGateway({
+      sources: [source],
+      threshold: 0.75,
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [provider],
+    });
+
+    const result = await gateway.ask("query");
+
+    expect(result).toMatchObject({
+      answer: "Strong local answer",
+      source: "local",
+      confidence: 0.90,
+      matchedSource: "non-context-source",
+    });
+    expect(result.generation).toBeUndefined();
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it("generate-first escalates with not_attempted when no evidence exists below threshold", async () => {
+    const provider = createProvider();
+    const source: KnowledgeSource = {
+      async initialize() {},
+      async search() { return { answer: "Weak local answer", confidence: 0.50 }; },
+      getName() { return "non-context-source"; },
+    };
+    const gateway = new SmartAIGateway({
+      sources: [source],
+      threshold: 0.75,
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [provider],
+    });
+
+    const result = await gateway.ask("query");
+
+    expect(result).toMatchObject({
+      answer: "",
+      source: "llm",
+      confidence: 0.50,
+      generation: { attempted: false, outcome: "not_attempted" },
+    });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it("retrieval-only takes precedence over generate-first", async () => {
+    const provider = createProvider();
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "Local answer." }],
+        embeddingService: createEmbeddingService([1, 0]),
+      })],
+      threshold: 0.75,
+      executionMode: "retrieval-only",
+      answerStrategy: "generate-first",
+      providers: [provider],
+    });
+
+    const result = await gateway.ask("faq question");
+
+    expect(result).toMatchObject({ answer: "Local answer.", source: "local" });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
   it("generates only after threshold escalation with non-empty packaged context", async () => {
     const provider = createProvider();
     const gateway = new SmartAIGateway({
@@ -198,6 +293,145 @@ describe("SmartAIGateway generation", () => {
       generation: { attempted: false, outcome: "not_attempted" },
     });
     expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it("source initialization failure rejects generate-first before provider generation", async () => {
+    const provider = createProvider();
+    const source: KnowledgeSource = {
+      async initialize() { throw new Error("source initialization failed"); },
+      async search() { return null; },
+      getName() { return "broken-source"; },
+    };
+    const gateway = new SmartAIGateway({
+      sources: [source],
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [provider],
+    });
+
+    await expect(gateway.ask("query")).rejects.toThrow("source initialization failed");
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it("isolates concurrent generate-first ask calls", async () => {
+    const provider = createProvider();
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "Retrieved answer." }],
+        embeddingService: createEmbeddingService([1, 0]),
+      })],
+      threshold: 0.95,
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [provider],
+    });
+
+    const [first, second] = await Promise.all([
+      gateway.ask("faq question"),
+      gateway.ask("faq question"),
+    ]);
+
+    expect(first.generation).toMatchObject({ attempted: true, outcome: "success" });
+    expect(second.generation).toMatchObject({ attempted: true, outcome: "success" });
+    expect(provider.generate).toHaveBeenCalledTimes(2);
+  });
+
+  it("generate-first escalates after qualifying evidence and all providers fail", async () => {
+    const failedProvider: ProviderAdapter = {
+      provider: "ollama",
+      providerType: "local",
+      metadata: {},
+      async generate() { throw new Error("provider unavailable"); },
+    };
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "Retrieved evidence." }],
+        embeddingService: createEmbeddingService([1, 0]),
+      })],
+      threshold: 0.95,
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [failedProvider],
+    });
+
+    const result = await gateway.ask("faq question");
+
+    expect(result).toMatchObject({
+      answer: "",
+      source: "llm",
+      generation: {
+        attempted: true,
+        outcome: "failure",
+        attempts: [{ provider: "ollama", providerType: "local", outcome: "provider_error" }],
+      },
+    });
+  });
+
+  it("generate-first preserves hybrid local-before-remote fallback", async () => {
+    const localProvider: ProviderAdapter = {
+      provider: "ollama",
+      providerType: "local",
+      metadata: {},
+      async generate() { throw new Error("local unavailable"); },
+    };
+    const remoteProvider: ProviderAdapter = {
+      provider: "azure-openai",
+      providerType: "remote",
+      metadata: {},
+      async generate() {
+        return { answer: "Remote generated answer", provider: "azure-openai", providerType: "remote", model: "gpt-4.1" };
+      },
+    };
+    const gateway = new SmartAIGateway({
+      sources: [new FAQSource({
+        entries: [{ question: "faq question", answer: "Retrieved evidence." }],
+        embeddingService: createEmbeddingService([1, 0]),
+      })],
+      threshold: 0.95,
+      executionMode: "hybrid",
+      answerStrategy: "generate-first",
+      providers: [remoteProvider, localProvider],
+    });
+
+    await expect(gateway.ask("faq question")).resolves.toMatchObject({
+      answer: "Remote generated answer",
+      source: "llm",
+      generation: {
+        provider: "azure-openai",
+        providerType: "remote",
+        model: "gpt-4.1",
+        attempts: [
+          { provider: "ollama", providerType: "local", outcome: "provider_error" },
+          { provider: "azure-openai", providerType: "remote", outcome: "success" },
+        ],
+      },
+    });
+  });
+
+  it("local-ai generate-first ignores configured remote providers and preserves local fallback", async () => {
+    const remoteProvider = createProvider();
+    const remoteOnly: ProviderAdapter = {
+      ...remoteProvider,
+      provider: "azure-openai",
+      providerType: "remote",
+    };
+    const source: KnowledgeSource = {
+      async initialize() {},
+      async search() { return { answer: "Strong local answer", confidence: 0.90 }; },
+      getName() { return "non-context-source"; },
+    };
+    const gateway = new SmartAIGateway({
+      sources: [source],
+      threshold: 0.75,
+      executionMode: "local-ai",
+      answerStrategy: "generate-first",
+      providers: [remoteOnly],
+    });
+
+    const result = await gateway.ask("query");
+
+    expect(result).toMatchObject({ answer: "Strong local answer", source: "local" });
+    expect(remoteOnly.generate).not.toHaveBeenCalled();
   });
 
   it("falls back from a failed local provider to a remote provider in hybrid mode", async () => {

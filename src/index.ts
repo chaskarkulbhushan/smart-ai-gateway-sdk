@@ -8,6 +8,7 @@ export { AzureOpenAIAdapter } from "./providers/AzureOpenAIAdapter.js";
 export { WebLLMAdapter } from "./providers/WebLLMAdapter.js";
 
 export type {
+  AnswerStrategy,
   RetrievalContextOptions,
   SmartAIGatewayOptions,
 } from "./models/SmartAIGatewayOptions.js";

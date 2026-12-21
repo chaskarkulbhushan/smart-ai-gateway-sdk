@@ -117,7 +117,7 @@ export class WebLLMAdapter implements ProviderAdapter {
         messages: [
           {
             role: "system",
-            content: "Answer using only the supplied evidence. If it is insufficient, say so. Do not invent citations.",
+            content: "Answer using only the supplied evidence. If it is insufficient, say so. Do not invent citations. When giving instructions, address the user directly as 'you' rather than speaking as the user.",
           },
           { role: "user", content: `Question:\n${request.query}\n\nEvidence:\n${evidence}` },
         ],

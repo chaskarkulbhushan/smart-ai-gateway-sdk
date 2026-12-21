@@ -8,7 +8,8 @@ const source: sdk.KnowledgeSource = new sdk.MarkdownSource(options);
 const webLLMOptions: sdk.WebLLMAdapterOptions = { model: "model-id" };
 const webLLMProvider: sdk.ProviderAdapter = new sdk.WebLLMAdapter(webLLMOptions);
 const retrievalContextOptions: sdk.RetrievalContextOptions = { topK: 3, minConfidence: 0.70 };
-const gateway = new sdk.SmartAIGateway({ sources: [source], retrievalContext: retrievalContextOptions });
+const answerStrategy: sdk.AnswerStrategy = "generate-first";
+const gateway = new sdk.SmartAIGateway({ sources: [source], retrievalContext: retrievalContextOptions, answerStrategy });
 const contextPromise: Promise<sdk.RetrievalContext> = gateway.retrieveContext("query", 5);
 
 // @ts-expect-error Retrieval implementations are not part of the public API.

@@ -102,6 +102,30 @@ describe("SmartAIGateway initialization and configuration", () => {
     expect(source.initialize).toHaveBeenCalledTimes(2);
   });
 
+  it("defaults answer strategy to retrieval-first", () => {
+    const gateway = new SmartAIGateway(createGatewayOptions());
+
+    expect(gateway.answerStrategy).toBe("retrieval-first");
+  });
+
+  it("accepts generate-first and explicitly undefined strategies", () => {
+    expect(new SmartAIGateway(createGatewayOptions(undefined, {
+      answerStrategy: "generate-first",
+    })).answerStrategy).toBe("generate-first");
+    expect(new SmartAIGateway(createGatewayOptions(undefined, {
+      answerStrategy: undefined,
+    })).answerStrategy).toBe("retrieval-first");
+  });
+
+  it.each([null, 42, {}, "generate", "retrieval"])(
+    "rejects invalid answerStrategy %s",
+    (answerStrategy) => {
+      expect(() => new SmartAIGateway(createGatewayOptions(undefined, {
+        answerStrategy: answerStrategy as unknown as never,
+      }))).toThrow("answerStrategy must be retrieval-first or generate-first.");
+    },
+  );
+
   it("defaults threshold, estimated call cost, and retrieval context", () => {
     const gateway = new SmartAIGateway(createGatewayOptions());
 

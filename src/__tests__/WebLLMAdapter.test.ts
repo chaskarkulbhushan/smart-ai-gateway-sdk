@@ -108,7 +108,7 @@ describe("WebLLMAdapter", () => {
     expect(create).toHaveBeenCalledWith({
       model: "model-id", stream: false, temperature: 0.3, max_tokens: 42,
       messages: [
-        { role: "system", content: "Answer using only the supplied evidence. If it is insufficient, say so. Do not invent citations." },
+        { role: "system", content: "Answer using only the supplied evidence. If it is insufficient, say so. Do not invent citations. When giving instructions, address the user directly as 'you' rather than speaking as the user." },
         { role: "user", content: "Question:\nquestion\n\nEvidence:\n[ref0] first\n\n[ref1] second" },
       ],
     });

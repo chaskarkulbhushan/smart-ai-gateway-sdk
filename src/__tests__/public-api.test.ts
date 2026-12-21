@@ -10,6 +10,7 @@ import {
 } from "../index.js";
 import * as publicApi from "../index.js";
 import type {
+  AnswerStrategy,
   AskResult,
   EmbeddingService,
   FAQEntry,
@@ -122,9 +123,11 @@ describe("public SDK entry point", () => {
       topK: 3,
       minConfidence: 0.70,
     };
+    const answerStrategy: AnswerStrategy = "generate-first";
     const retrievalGatewayOptions: SmartAIGatewayOptions = {
       sources: [],
       retrievalContext: retrievalContextOptions,
+      answerStrategy,
     };
     expect(retrievalGatewayOptions.retrievalContext).toEqual(retrievalContextOptions);
     expect(publicApi).not.toHaveProperty("registerContextSource");

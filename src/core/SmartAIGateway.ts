@@ -1,4 +1,7 @@
-import type { SmartAIGatewayOptions } from "../models/SmartAIGatewayOptions.js";
+import type {
+  AnswerStrategy,
+  SmartAIGatewayOptions,
+} from "../models/SmartAIGatewayOptions.js";
 import type {
   AskResult,
   GeneratedAnswerMetadata,
@@ -43,6 +46,9 @@ export class SmartAIGateway {
   /** Validated generation settings. */
   readonly generationSettings: ProviderGenerationSettings;
 
+  /** Validated answer-generation strategy. */
+  readonly answerStrategy: AnswerStrategy;
+
   /** Validated retrieval-context evidence selection settings. */
   readonly retrievalContextSettings: Readonly<{
     topK: number;
@@ -66,6 +72,16 @@ export class SmartAIGateway {
     }
     if (options.sources.length === 0) {
       throw new RangeError("SmartAIGateway requires at least one source.");
+    }
+
+    const answerStrategy = options.answerStrategy;
+    if (answerStrategy !== undefined) {
+      if (typeof answerStrategy !== "string") {
+        throw new TypeError("answerStrategy must be retrieval-first or generate-first.");
+      }
+      if (answerStrategy !== "retrieval-first" && answerStrategy !== "generate-first") {
+        throw new RangeError("answerStrategy must be retrieval-first or generate-first.");
+      }
     }
 
     const threshold = options.threshold ?? DEFAULT_THRESHOLD;
@@ -153,6 +169,7 @@ export class SmartAIGateway {
       throw new RangeError("retrievalContext.minConfidence must be a finite number between 0 and 1.");
     }
 
+    this.answerStrategy = answerStrategy ?? "retrieval-first";
     this.threshold = threshold;
     this.estimatedLlmCostPerCall = estimatedLlmCostPerCall;
     this.sources = Object.freeze([...options.sources]);
@@ -225,7 +242,57 @@ export class SmartAIGateway {
     const routedResult = await this.router.search(question);
 
     if (routedResult === null) {
+      if (this.answerStrategy === "generate-first" && this.executionMode !== "retrieval-only") {
+        const providers = selectEligibleProviders(this.executionMode, this.providers);
+        if (providers.length > 0) {
+          const context = await this.retrieveContext(question);
+          return this.generateOrEscalate(question, 0, "No local answer found", startedAt, context);
+        }
+      }
       return this.generateOrEscalate(question, 0, "No local answer found", startedAt);
+    }
+
+    if (
+      this.answerStrategy === "generate-first" &&
+      this.executionMode !== "retrieval-only" &&
+      routedResult.result.confidence < this.threshold
+    ) {
+      const providers = selectEligibleProviders(this.executionMode, this.providers);
+      if (providers.length > 0) {
+        const context = await this.retrieveContext(question);
+        return this.generateOrEscalate(
+          question,
+          routedResult.result.confidence,
+          "Best result below threshold",
+          startedAt,
+          context,
+        );
+      }
+      return this.generateOrEscalate(
+        question,
+        routedResult.result.confidence,
+        "Best result below threshold",
+        startedAt,
+      );
+    }
+
+    if (
+      this.answerStrategy === "generate-first" &&
+      this.executionMode !== "retrieval-only"
+    ) {
+      const providers = selectEligibleProviders(this.executionMode, this.providers);
+      if (providers.length > 0) {
+        const context = await this.retrieveContext(question);
+        if (context.matches.length > 0) {
+          return this.generateOrEscalate(
+            question,
+            routedResult.result.confidence,
+            "Generated answer",
+            startedAt,
+            context,
+          );
+        }
+      }
     }
 
     if (routedResult.result.confidence >= this.threshold) {
@@ -262,6 +329,7 @@ export class SmartAIGateway {
     escalationConfidence: number,
     reason: string,
     startedAt: number,
+    preCollectedContext?: RetrievalContext,
   ): Promise<AskResult> {
     let generation: GeneratedAnswerMetadata | undefined;
     if (this.executionMode !== "retrieval-only") {
@@ -272,7 +340,7 @@ export class SmartAIGateway {
       };
       const providers = selectEligibleProviders(this.executionMode, this.providers);
       if (providers.length > 0) {
-        const context = await this.retrieveContext(query);
+        const context = preCollectedContext ?? await this.retrieveContext(query);
         if (context.matches.length > 0) {
           const strongestConfidence = Math.max(
             ...context.matches.map((match) => match.confidence),
